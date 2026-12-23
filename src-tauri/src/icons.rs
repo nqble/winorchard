@@ -1,5 +1,5 @@
 //! App icons for the lists. Windows-only: for each app, the icon of the program its uninstall entry names, or of its
-//! Start menu entry, or failing both an icon already saved in the `IconCache` folder of the data folder (the WinUI
+//! Start menu entry, or for a Store app the logo in its package, or failing all an icon already saved in the `IconCache` folder of the data folder (the WinUI
 //! version of WinOrchard saved the icons it downloaded there; this version only reads them). `icons.ps1` does the
 //! finding. Returned as PNGs (base64), keyed by lower-case winget id, and kept in `icon_cache.rs`. The command is in `commands/icons.rs`.
 
@@ -128,5 +128,33 @@ mod tests {
         const PNG_START: &str = "iVBOR";
         assert!(icons["test.shell"].starts_with(PNG_START));
         assert!(!icons.contains_key("test.nothing"));
+    }
+
+    /// A made-up package with a small white logo, and a larger one only meant for high contrast.
+    #[cfg(windows)]
+    #[test]
+    fn a_store_packages_own_logo_is_found_and_put_on_a_tile() {
+        const MANIFEST: &str = r"<Package><Properties><Logo>Assets\Logo.png</Logo></Properties></Package>";
+        const DRAW_AND_READ: &str = r"
+            function Save-Square($name, $width, $color) {
+                $square = [Drawing.Bitmap]::new($width, $width)
+                [Drawing.Graphics]::FromImage($square).Clear($color)
+                $square.Save((Join-Path $env:TEST_PACKAGE $name))
+            }
+            Save-Square 'Assets\Logo.scale-200.png' 100 'White'
+            Save-Square 'Assets\Logo.contrast-black_scale-400.png' 200 'Red'
+            Save-Square 'Assets\LogoWide.png' 300 'Red'
+            $icon = Read-PackageLogo $env:TEST_PACKAGE
+            $middle, $edge = $icon.GetPixel(64, 64), $icon.GetPixel(64, 4)
+            '{0} {1} {2}' -f $icon.Width, $middle.Name, $edge.Name";
+        let package = tempfile::tempdir().unwrap();
+        std::fs::create_dir(package.path().join("Assets")).unwrap();
+        std::fs::write(package.path().join("AppxManifest.xml"), MANIFEST).unwrap();
+        let env = [
+            ("WINORCHARD_ICON_NAMES", "{}"),
+            ("TEST_PACKAGE", package.path().to_str().unwrap()),
+        ];
+        let printed = powershell::run(&format!("{ICON_SCRIPT}\n{DRAW_AND_READ}"), &env).unwrap();
+        assert_eq!(printed.lines().last(), Some("128 ffffffff ff2c2c2c"));
     }
 }

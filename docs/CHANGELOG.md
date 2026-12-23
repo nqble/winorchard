@@ -13,6 +13,7 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 ### 🛠 Improved
 
 - **Steadier app logos.** They no longer disappear for a moment after each check for updates.
+- **Logos for Microsoft Store apps.** Most showed only a letter.
 
 ## v1.0.0 — the first official release
 

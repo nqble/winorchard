@@ -51,7 +51,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `uninstall/outcome.rs`   | What an uninstaller's exit code means, and its messages.                                                            |
 | `uninstall/store.rs`     | Whether a Store package is really gone, asked of Windows: winget's list can stay behind.                            |
 | `icon_cache.rs`          | Keeps found icons on disk, and says when one is looked up again.                                                    |
-| `icons.rs`, `icons.ps1`  | App icons for the lists, from Windows' uninstall entries and Start menu.                                            |
+| `icons.rs`, `icons.ps1`  | App icons for the lists, from uninstall entries, the Start menu and Store packages.                                 |
 | `sample.rs`              | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                 |
 | `topgrade/mod.rs`        | The System tab's work: find Topgrade, dry-run it, preview or run only the steps it offered.                         |
 | `topgrade/steps.rs`      | Reads Topgrade's help and dry-run summary into steps and their state.                                               |
