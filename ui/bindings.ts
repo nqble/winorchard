@@ -23,7 +23,7 @@ async cachedUpdates() : Promise<Package[]> {
     return await TAURI_INVOKE("cached_updates");
 },
 /**
- * Every installed app as of the last check, so Discover can mark search results that are already installed.
+ * Every installed app as of the last check, for the Installed tab and for Discover to mark what is already installed.
  */
 async installedApps() : Promise<Package[]> {
     return await TAURI_INVOKE("installed_apps");
