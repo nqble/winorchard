@@ -1,6 +1,6 @@
 /**
  * The queue in the bottom right corner: a small card while apps are updated or installed, which opens into the list of
- * them. It goes by itself when all went well; a failure or a needed restart stays until it is closed. What it says is
+ * them. Closed, only the ring says that something runs; the progress bar is in the open list. It goes by itself when all went well; a failure or a needed restart stays until it is closed. What it says is
  * worked out in `queueState.ts`.
  */
 import { useIsMutating } from '@tanstack/react-query';
@@ -77,11 +77,6 @@ export function QueueCard() {
       class={`motion-rise fixed right-4 bottom-4 z-10 flex max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-card border border-control-line bg-dialog shadow-2xl ${expanded ? 'w-90' : 'w-75'}`}
     >
       <Header queue={queue} />
-      {!expanded && queue.running && (
-        <div class="-mt-3 px-4 pb-3">
-          <BusyBar />
-        </div>
-      )}
       {expanded && <List queue={queue} />}
     </div>
   );
