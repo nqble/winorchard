@@ -1,0 +1,165 @@
+/**
+ * The Installed tab: every app on this PC on the left, with a box to find one, and the selected app on the right. The
+ * list is the one each check for updates saves (`useInstalledApps`), so it opens at once. Apps winget's catalog doesn't
+ * have are listed too; there is less to say about them.
+ */
+import { useMemo, useState } from 'preact/hooks';
+import type { Package } from '../api/client';
+import { useInstalledApps, useInstalledIcons, usePackageDetails, useUpdates } from '../api/queries';
+import { AppHeader } from '../components/AppHeader';
+import { AppRow } from '../components/AppRow';
+import { BusyRing } from '../components/Busy';
+import { t } from '../i18n/language';
+import { DetailsCard } from '../updates/UpdateDetail';
+import { versionText } from '../updates/versions';
+import { InstalledAction } from './InstalledAction';
+import { listInstalled } from './installedList';
+
+const TEXT = {
+  get search() {
+    return t('Search installed apps');
+  },
+  count: (n: number) => (n === 1 ? t('1 app') : t('{0} apps', n)),
+  get checking() {
+    return t('Checking…');
+  },
+  get empty() {
+    return t('No apps found.');
+  },
+  get listLabel() {
+    return t('Installed apps');
+  },
+  get choose() {
+    return t('Select an app to see its details.');
+  },
+  get installed() {
+    return t('Installed');
+  },
+  get available() {
+    return t('Available');
+  },
+  get source() {
+    return t('Source');
+  },
+  get store() {
+    return t('Microsoft Store');
+  },
+  get noSource() {
+    return t("Not in winget's catalog");
+  },
+  get details() {
+    return t('Details');
+  },
+};
+
+const NO_APPS: Package[] = [];
+
+/** `active`: whether the tab is open. Icons for every app take a moment to read, so they wait until then. */
+export function useInstalled(active: boolean) {
+  const [typed, setTyped] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const apps = useInstalledApps().data;
+  const all = useMemo(() => listInstalled(apps?.values() ?? NO_APPS, ''), [apps]);
+  const listed = useMemo(() => listInstalled(all, typed), [all, typed]);
+  const icons = useInstalledIcons(active ? all : NO_APPS).data;
+  const selected = (selectedId && apps?.get(selectedId.toLowerCase())) || null;
+  return { typed, setTyped, selected, setSelectedId, all, listed, icons };
+}
+
+type InstalledState = ReturnType<typeof useInstalled>;
+
+export function InstalledList({ state }: { state: InstalledState }) {
+  const { typed, setTyped, listed, selected, setSelectedId, icons } = state;
+  return (
+    <section class="flex min-h-0 grow flex-col">
+      <div class="px-3 py-2">
+        <input
+          type="search"
+          aria-label={TEXT.search}
+          placeholder={TEXT.search}
+          value={typed}
+          onInput={(event) => setTyped(event.currentTarget.value)}
+          class="h-8 w-full rounded-control border border-control-line bg-control px-2 text-sm"
+        />
+      </div>
+      <ListStatus state={state} />
+      <ul class="min-h-0 grow overflow-y-auto px-1 pb-2" aria-label={TEXT.listLabel}>
+        {listed.map((pkg) => (
+          <li key={pkg.id} class="py-[2px]">
+            <AppRow
+              pkg={pkg}
+              icon={icons?.[pkg.id.toLowerCase()]}
+              detail={versionText(pkg.version)}
+              selected={pkg.id === selected?.id}
+              onSelect={() => setSelectedId(pkg.id)}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** How many apps are listed. The very first check has to end before there are any. */
+function ListStatus({ state }: { state: InstalledState }) {
+  const checking = useUpdates().isFetching && state.all.length === 0;
+  const text = state.listed.length > 0 ? TEXT.count(state.listed.length) : TEXT.empty;
+  return (
+    <p role="status" class="flex items-center gap-2 px-4 pb-1 text-xs text-muted">
+      {checking && <BusyRing />}
+      {checking ? TEXT.checking : text}
+    </p>
+  );
+}
+
+export function InstalledDetail({ state, busy }: { state: InstalledState; busy: boolean }) {
+  const { selected, icons } = state;
+  if (!selected) return <p class="m-auto p-6 text-center text-muted">{TEXT.choose}</p>;
+  const icon = icons?.[selected.id.toLowerCase()];
+  // Keyed by app, so one app's result doesn't show on the next.
+  return selected.source ? (
+    <CatalogApp key={selected.id} pkg={selected} icon={icon} busy={busy} />
+  ) : (
+    <OtherApp key={selected.id} pkg={selected} icon={icon} />
+  );
+}
+
+function CatalogApp({ pkg, icon, busy }: { pkg: Package; icon?: string; busy: boolean }) {
+  const details = usePackageDetails(pkg);
+  return (
+    <article class="motion-rise-inside flex flex-col p-8 pt-4">
+      <AppHeader pkg={pkg} icon={icon} publisher={details.data?.publisher} />
+      <Facts pkg={pkg} source={pkg.source === 'msstore' ? TEXT.store : pkg.source} />
+      <InstalledAction installed={pkg} busy={busy} />
+      <h2 class="mt-8 mb-2 font-semibold">{TEXT.details}</h2>
+      <DetailsCard pkg={pkg} details={details.data} loading={details.isPending} failed={details.isError} />
+    </article>
+  );
+}
+
+/** Installed without winget, and winget doesn't know it: there are no details and no updates to offer. */
+function OtherApp({ pkg, icon }: { pkg: Package; icon?: string }) {
+  return (
+    <article class="motion-rise-inside flex flex-col p-8 pt-4">
+      <AppHeader pkg={pkg} icon={icon} />
+      <Facts pkg={pkg} source={TEXT.noSource} />
+    </article>
+  );
+}
+
+function Facts({ pkg, source }: { pkg: Package; source: string }) {
+  return (
+    <dl class="mt-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dt class="text-muted">{TEXT.installed}</dt>
+      <dd>{versionText(pkg.version, true)}</dd>
+      {pkg.available && (
+        <>
+          <dt class="text-muted">{TEXT.available}</dt>
+          <dd class="font-semibold">{pkg.available}</dd>
+        </>
+      )}
+      <dt class="text-muted">{TEXT.source}</dt>
+      <dd>{source}</dd>
+    </dl>
+  );
+}

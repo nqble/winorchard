@@ -1,7 +1,7 @@
 # Proposal: uninstall apps and clean up what they leave behind
 
-**Status: proposal, not approved.** Nothing here is built. Written 2026-12-22, to be built after 1.0.0. Once parts of it
-are approved, they become a decision in [`docs/decisions/`](../decisions/README.md).
+**Status: approved 2026-12-22, with the recommended answers in section 6.** Built so far: steps 1 and 2 (section 5).
+Released from 1.1.0 on. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
 
 ## In short
 
@@ -25,8 +25,9 @@ are approved, they become a decision in [`docs/decisions/`](../decisions/README.
 Order: **Updates, Installed, Discover, System**. The list is already known: the update check saves every installed app
 (`installed-cache.json`), so the tab opens at once and costs no extra winget call.
 
-The list leaves out what isn't an app to a person: Windows' own entries (`SystemComponent`), and Store packages that are
-frameworks or that Windows marks as not removable.
+The list leaves out what isn't an app to a person: Windows' own entries (`SystemComponent`, which winget skips itself), and
+Store packages that are frameworks (`winget/parts.rs`). A Store package that Windows marks as not removable is listed; step
+3 must not offer to uninstall it.
 
 ### Step by step
 

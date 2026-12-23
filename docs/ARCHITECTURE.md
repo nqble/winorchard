@@ -34,7 +34,8 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `winget/mod.rs`          | The winget scripts and their parsing: `list_updates`, `search`, `run_action`.                                         |
 | `winget/rank.rs`         | Orders search results so the app a person meant comes first.                                                          |
 | `winget/errors.rs`       | winget's status names and error codes in plain words.                                                                 |
-| `winget/cache.rs`        | Saved lists: the last updates (shown at once at startup) and every installed app (for Discover).                      |
+| `winget/parts.rs`        | Leaves out what only belongs to other apps, such as Store frameworks.                                                 |
+| `winget/cache.rs`        | Saved lists: the last updates (shown at once at startup) and every installed app (for Installed and Discover).        |
 | `queue/mod.rs`           | Every update and install, one app at a time on its own thread; sends the whole queue to the window after each change. |
 | `queue/admin.rs`         | When the queue asks Windows for administrator rights.                                                                 |
 | `queue/order.rs`         | Runtimes and PowerShell go last, because their installers close other programs.                                       |
@@ -92,6 +93,7 @@ WinOrchard is installed for one account, so this can't protect against a program
 | `api/queryDefaults.ts`   | How TanStack Query treats those questions: no refresh by itself, and no waiting for a connection.                                                                                                                                                        |
 | `api/releaseNotes.ts`    | Fetches a version's notes from its GitHub release.                                                                                                                                                                                                       |
 | `system/`                | The System tab (Topgrade); `stepLook.ts`: each tool's icon and whether it starts switched on.                                                                                                                                                            |
+| `installed/`             | The Installed tab: every app on the PC, with a box to find one.                                                                                                                                                                                          |
 | `discover/`              | The Discover tab: search, install, and Installed / Update for apps already on the PC.                                                                                                                                                                    |
 | `i18n/`                  | `t()` and the Simplified Chinese text (`zh-CN.json`); English is the fallback.                                                                                                                                                                           |
 | `updates/`               | `SelectionView` (several apps selected), The Updates tab: `UpdateList`, `UpdateDetail`, `selection.ts` (click, Ctrl, Shift), `versions.ts`.                                                                                                              |

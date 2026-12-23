@@ -46,8 +46,8 @@ const ON_AND_FAILING: u8 = 2;
 #[derive(Default)]
 pub struct Sample {
     mode: AtomicU8,
-    /// Sample apps "updated" this session, which leave the list of updates as real ones would.
-    updated: Mutex<Vec<String>>,
+    /// Sample apps "updated" or "installed" this session, which the lists then show as real ones would be.
+    changed: Mutex<Vec<String>>,
 }
 
 pub fn is_sample_id(id: &str) -> bool {
@@ -69,23 +69,38 @@ impl Sample {
         };
         let previous = self.mode.swap(mode, Ordering::Relaxed);
         if previous == OFF || mode == OFF {
-            self.updated_apps().clear();
+            self.changed_apps().clear();
         }
         sample
     }
 
     pub fn updates(&self) -> Vec<Package> {
-        let updated = self.updated_apps();
+        let changed = self.changed_apps();
         let mut apps = examples();
-        apps.retain(|package| !updated.contains(&package.id));
+        apps.retain(|package| !changed.contains(&package.id));
         apps
     }
 
-    pub fn action(&self, id: &str, update: bool) -> Outcome {
-        let found = examples().iter().any(|package| package.id == id);
+    /// What the Installed tab lists: the apps with updates, two without, and one more once it was "installed".
+    pub fn installed(&self) -> Vec<Package> {
+        let changed = self.changed_apps();
+        let mut apps = examples();
+        for package in apps.iter_mut().filter(|package| changed.contains(&package.id)) {
+            package.version = package.available.take().unwrap_or_default();
+        }
+        apps.push(app("Orchard Music Player (sample)", "Music", "5.4", None, "winget"));
+        apps.push(app("Orchard Printer Driver (sample)", "Printer", "2.8.1", None, ""));
+        if changed.contains(&new_app().id) {
+            apps.push(new_app());
+        }
+        apps
+    }
+
+    pub fn action(&self, id: &str) -> Outcome {
+        let found = catalog().iter().any(|package| package.id == id);
         let success = found && self.mode.load(Ordering::Relaxed) != ON_AND_FAILING;
-        if success && update {
-            self.updated_apps().push(id.to_owned());
+        if success {
+            self.changed_apps().push(id.to_owned());
         }
         let message = if !found {
             "Choose a sample package to simulate this action."
@@ -119,19 +134,21 @@ impl Sample {
         Ok(SystemResult { success, output })
     }
 
-    fn updated_apps(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+    fn changed_apps(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
         // A panic while holding the list can't leave it inconsistent (it's only pushed to or cleared).
-        self.updated.lock().unwrap_or_else(|error| error.into_inner())
+        self.changed.lock().unwrap_or_else(|error| error.into_inner())
     }
 }
 
 /// Catalog search among the sample apps, as winget would answer: the catalog version, no update.
 pub fn search(query: &str) -> Vec<Package> {
     let query = query.trim().to_lowercase();
-    let mut found = examples();
+    let mut found = catalog();
     found.retain(|package| package.name.to_lowercase().contains(&query) || package.id.to_lowercase().contains(&query));
     for package in &mut found {
-        package.version = package.available.take().unwrap_or_default();
+        if let Some(newest) = package.available.take() {
+            package.version = newest;
+        }
     }
     found
 }
@@ -148,7 +165,7 @@ pub fn tools() -> Vec<TopgradeStep> {
         .collect()
 }
 
-/// The made-up apps. Names say "(sample)" so they can't be mistaken for real ones.
+/// The made-up apps with updates. Names say "(sample)" so they can't be mistaken for real ones.
 pub fn examples() -> Vec<Package> {
     let apps = [
         ("Orchard Text Editor (sample)", "Editor", "1.0", "1.2"),
@@ -156,14 +173,30 @@ pub fn examples() -> Vec<Package> {
         ("Orchard Tools (sample)", "Tools", "Unknown", "2.0"),
     ];
     apps.into_iter()
-        .map(|(name, id, version, available)| Package {
-            name: name.into(),
-            id: format!("{SAMPLE_ID_PREFIX}{id}"),
-            version: version.into(),
-            available: Some(available.into()),
-            source: "winget".into(),
-        })
+        .map(|(name, id, version, available)| app(name, id, version, Some(available), "winget"))
         .collect()
+}
+
+/// The one Discover finds that isn't installed yet.
+fn new_app() -> Package {
+    app("Orchard Paint (sample)", "Paint", "1.4", None, "winget")
+}
+
+/// Everything Discover can find.
+fn catalog() -> Vec<Package> {
+    let mut apps = examples();
+    apps.push(new_app());
+    apps
+}
+
+fn app(name: &str, id: &str, version: &str, available: Option<&str>, source: &str) -> Package {
+    Package {
+        name: name.into(),
+        id: format!("{SAMPLE_ID_PREFIX}{id}"),
+        version: version.into(),
+        available: available.map(str::to_owned),
+        source: source.into(),
+    }
 }
 
 #[cfg(test)]
@@ -183,11 +216,28 @@ mod tests {
     fn an_updated_sample_app_leaves_the_list_and_failing_mode_changes_nothing() {
         let sample = Sample::default();
         sample.configure(true, true);
-        assert!(!sample.action("WinOrchard.Sample.Editor", true).success);
+        assert!(!sample.action("WinOrchard.Sample.Editor").success);
         assert_eq!(sample.updates().len(), 3);
         sample.configure(true, false);
-        assert!(sample.action("WinOrchard.Sample.Editor", true).success);
+        assert!(sample.action("WinOrchard.Sample.Editor").success);
         assert_eq!(sample.updates().len(), 2);
+    }
+
+    #[test]
+    fn the_installed_list_follows_a_pretend_update_and_install() {
+        let sample = Sample::default();
+        sample.configure(true, false);
+        let version_of = |id: &str| {
+            let apps = sample.installed();
+            let app = apps.into_iter().find(|app| app.id == format!("{SAMPLE_ID_PREFIX}{id}"));
+            app.map(|app| (app.version, app.available))
+        };
+        assert_eq!(version_of("Editor"), Some(("1.0".into(), Some("1.2".into()))));
+        assert_eq!(version_of("Paint"), None);
+        sample.action("WinOrchard.Sample.Editor");
+        sample.action("WinOrchard.Sample.Paint");
+        assert_eq!(version_of("Editor"), Some(("1.2".into(), None)));
+        assert_eq!(version_of("Paint"), Some(("1.4".into(), None)));
     }
 
     #[test]

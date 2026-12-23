@@ -1,6 +1,6 @@
 //! Lists kept between runs in the data folder: the last list of updates (`updates-cache.json`), which the window shows
 //! the moment it opens while winget checks again (about 5 seconds), and every installed app (`installed-cache.json`),
-//! which Discover uses to mark search results that are already installed.
+//! which the Installed tab lists and Discover uses to mark search results that are already installed.
 
 use std::fs;
 use std::path::{Path, PathBuf};

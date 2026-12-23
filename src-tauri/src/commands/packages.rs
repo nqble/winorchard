@@ -28,12 +28,12 @@ pub fn cached_updates(sample: State<'_, Sample>) -> Vec<Package> {
     winget::cache::load(&winget::cache::default_file())
 }
 
-/// Every installed app as of the last check, so Discover can mark search results that are already installed.
+/// Every installed app as of the last check, for the Installed tab and for Discover to mark what is already installed.
 #[tauri::command]
 #[specta::specta]
 pub fn installed_apps(sample: State<'_, Sample>) -> Vec<Package> {
     if sample.active() {
-        return Vec::new();
+        return sample.installed();
     }
     winget::cache::load(&winget::cache::installed_file())
 }

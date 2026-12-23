@@ -9,7 +9,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import type { ComponentChildren } from 'preact';
 import type { Details, Package } from '../api/client';
 import { usePackageDetails } from '../api/queries';
-import { AppIcon } from '../components/AppIcon';
+import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { QueueAction } from '../queue/QueueAction';
 import { findItem, isPending } from '../queue/queueState';
@@ -83,17 +83,10 @@ function Detail({ pkg, icon, busy, onSkip, onSelfUpdating }: { pkg: Package } & 
   const { queue } = useQueue();
   const pending = isPending(findItem(queue, pkg));
   const details = usePackageDetails(pkg);
-  const publisher = details.data?.publisher;
 
   return (
     <article class="motion-rise-inside flex flex-col p-8 pt-4">
-      <header class="flex items-center gap-4">
-        <AppIcon name={pkg.name} id={pkg.id} size={64} icon={icon} />
-        <div class="min-w-0">
-          <h1 class="truncate text-[28px] leading-9 font-semibold">{pkg.name}</h1>
-          {publisher && <p class="truncate text-muted">{publisher}</p>}
-        </div>
-      </header>
+      <AppHeader pkg={pkg} icon={icon} publisher={details.data?.publisher} />
 
       <dl class="mt-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         <dt class="text-muted">{TEXT.installed}</dt>
