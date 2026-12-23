@@ -1,7 +1,7 @@
 /**
  * The queue in the bottom right corner: a small card while apps are updated or installed, which opens into the list of
- * them. Closed, only the ring says that something runs; the progress bar is in the open list. It goes by itself when all went well; a failure or a needed restart stays until it is closed. What it says is
- * worked out in `queueState.ts`.
+ * them. Closed, only the ring says that something runs; the progress bar is in the open list. It goes by itself when
+ * all went well; a failure or a needed restart stays until it is closed. What it says is worked out in `queueState.ts`.
  */
 import { useIsMutating } from '@tanstack/react-query';
 import { useEffect } from 'preact/hooks';
