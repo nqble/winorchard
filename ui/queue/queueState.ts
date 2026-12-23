@@ -5,6 +5,7 @@
 import type { Package, QueueItem, QueueView } from '../bindings';
 import type { GlyphName } from '../components/Glyph';
 import { t } from '../i18n/language.ts';
+import { ACTION_TEXTS } from './actionTexts.ts';
 
 export const EMPTY_QUEUE: QueueView = {
   revision: 0,
@@ -70,7 +71,7 @@ function describeRunning(queue: QueueView): Summary {
   const subtitle = waiting.length > 0 ? t('{0} waiting', waiting.length) : '';
   if (!running) return { title: t('Getting ready…'), subtitle };
   const { action, pkg } = running;
-  return { title: action === 'install' ? t('Installing {0}', pkg.name) : t('Updating {0}', pkg.name), subtitle };
+  return { title: ACTION_TEXTS[action].runningTitle(pkg.name), subtitle };
 }
 
 function describeFinished(queue: QueueView): Summary {
@@ -93,5 +94,5 @@ function describeFinished(queue: QueueView): Summary {
 function doneTitle(items: QueueItem[]): string {
   if (items.length !== 1) return t('{0} apps are ready', items.length);
   const { action, pkg } = items[0];
-  return action === 'install' ? t('{0} is installed', pkg.name) : t('{0} is updated', pkg.name);
+  return ACTION_TEXTS[action].doneTitle(pkg.name);
 }

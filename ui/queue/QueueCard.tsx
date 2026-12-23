@@ -12,6 +12,7 @@ import { BusyBar, BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
 import { Glyph } from '../components/Glyph';
 import { diagnosticText, t } from '../i18n/language';
+import { ACTION_TEXTS } from './actionTexts';
 import { describe, endedWell, withState } from './queueState';
 import { useQueue } from './useQueue';
 
@@ -45,17 +46,9 @@ const TEXT = {
   get waiting() {
     return t('Waiting');
   },
-  get updated() {
-    return t('Updated');
-  },
-  get installed() {
-    return t('Installed');
-  },
   get restart() {
     return t('Restart needed');
   },
-  updatingTo: (version: string) => t('Updating to {0}…', version),
-  installing: (version: string) => t('Installing {0}…', version),
 };
 
 /** How long "Git is updated" stays on screen. */
@@ -216,9 +209,9 @@ function stateText({ pkg, action, state, message }: QueueItem): string {
     case 'waiting':
       return TEXT.waiting;
     case 'running':
-      return action === 'install' ? TEXT.installing(pkg.version) : TEXT.updatingTo(pkg.available ?? '');
+      return ACTION_TEXTS[action].runningRow(pkg);
     case 'done':
-      return action === 'install' ? TEXT.installed : TEXT.updated;
+      return ACTION_TEXTS[action].doneRow();
     case 'restart':
       return TEXT.restart;
     case 'failed':

@@ -9,6 +9,7 @@ import { BusyBar } from '../components/Busy';
 import { Button } from '../components/Button';
 import { diagnosticText, t } from '../i18n/language';
 import { readPreferences, savedShortcuts } from '../settings/preferences';
+import { ACTION_TEXTS } from './actionTexts';
 import { canAdd, findItem } from './queueState';
 import { ShortcutQuestion } from './ShortcutQuestion';
 import { useQueue } from './useQueue';
@@ -16,18 +17,6 @@ import { useQueue } from './useQueue';
 const TEXT = {
   get waiting() {
     return t('In the queue');
-  },
-  get updating() {
-    return t('Updating…');
-  },
-  get installing() {
-    return t('Installing…');
-  },
-  get updated() {
-    return t('Updated.');
-  },
-  get installed() {
-    return t('Installed.');
   },
   get restart() {
     return t('Restart Windows to finish.');
@@ -52,9 +41,8 @@ export function QueueAction({ pkg, action, text, label, busy, children }: Props)
   const item = findItem(queue, pkg);
   const state = item?.state;
   // An app that was just installed is on its Update page already.
-  const ran = item?.action ?? action;
-  const working = ran === 'install' ? TEXT.installing : TEXT.updating;
-  const buttonText = state === 'waiting' ? TEXT.waiting : state === 'running' ? working : text;
+  const texts = ACTION_TEXTS[item?.action ?? action];
+  const buttonText = state === 'waiting' ? TEXT.waiting : state === 'running' ? texts.running() : text;
   const canStart = canAdd(item);
 
   function start() {
@@ -96,7 +84,7 @@ export function QueueAction({ pkg, action, text, label, busy, children }: Props)
         {children}
       </div>
       {state === 'running' && <BusyBar />}
-      {state === 'done' && <Result color="text-success">{ran === 'install' ? TEXT.installed : TEXT.updated}</Result>}
+      {state === 'done' && <Result color="text-success">{texts.done()}</Result>}
       {state === 'restart' && <Result color="text-caution">{TEXT.restart}</Result>}
       {state === 'failed' && <Result color="text-critical">{diagnosticText(item?.message ?? '')}</Result>}
     </>
