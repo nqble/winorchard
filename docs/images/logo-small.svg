@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>WinOrchard</title>
+  <defs>
+    <linearGradient id="leaves" x1="0.2" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#8EDC6E"/>
+      <stop offset="0.55" stop-color="#3FAF5C"/>
+      <stop offset="1" stop-color="#1F8A4C"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A7A45"/>
+      <stop offset="1" stop-color="#0F5E36"/>
+    </linearGradient>
+    <linearGradient id="trunk" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9C6B43"/>
+      <stop offset="1" stop-color="#6E4528"/>
+    </linearGradient>
+    <linearGradient id="fruit" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FF8A6B"/>
+      <stop offset="1" stop-color="#D93A2B"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#4CC2FF"/>
+      <stop offset="1" stop-color="#0067C0"/>
+    </linearGradient>
+  </defs>
+  <!-- For 40 pixels and less: fewer, larger shapes than logo.svg, and no shadow. -->
+  <path d="M82 248 C96 226 98 200 98 160 H150 C150 200 152 226 166 248 Z" fill="url(#trunk)"/>
+  <g fill="url(#shade)">
+    <circle cx="54" cy="132" r="46"/>
+    <circle cx="124" cy="146" r="46"/>
+    <circle cx="200" cy="126" r="46"/>
+  </g>
+  <g fill="url(#leaves)">
+    <circle cx="52" cy="112" r="48"/>
+    <circle cx="92" cy="64" r="54"/>
+    <circle cx="156" cy="58" r="54"/>
+    <circle cx="204" cy="102" r="48"/>
+    <circle cx="126" cy="112" r="54"/>
+  </g>
+  <circle cx="60" cy="104" r="22" fill="url(#fruit)"/>
+  <circle cx="136" cy="54" r="22" fill="url(#fruit)"/>
+  <circle cx="190" cy="190" r="60" fill="url(#badge)" stroke="#ffffff" stroke-width="10"/>
+  <path d="M190 151 L226 190 H204 V227 H176 V190 H154 Z" fill="#ffffff" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+</svg>
