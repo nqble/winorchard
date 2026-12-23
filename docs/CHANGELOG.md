@@ -29,6 +29,7 @@ WinOrchard updates, installs and looks after your Windows apps in one window, on
 - **More app logos, and sharper ones.** Apps that showed a letter now get their logo from the Start menu.
 - **Safer updates as administrator.** The part of WinOrchard that runs with those rights accepts less from outside.
 - **Tidier Settings,** with the project, its version and its links on top.
+- **A clearer logo.** WinOrchard is easier to recognize in the taskbar and the notification area.
 
 ### 🐛 Fixed
 
