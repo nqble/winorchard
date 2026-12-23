@@ -10,6 +10,10 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 - **An Installed tab.** It lists every app on your PC, also those that didn't come from winget, with a box to find one.
 - **Uninstall apps** from that tab, one after another in the queue. WinOrchard says beforehand if the app is open or others may need it, and checks afterwards that it is really gone.
 
+### 🛠 Improved
+
+- **Steadier app logos.** They no longer disappear for a moment after each check for updates.
+
 ## v1.0.0 — the first official release
 
 WinOrchard updates, installs and looks after your Windows apps in one window, on top of winget. Coming from the preview? Download this version once; from now on WinOrchard updates itself.

@@ -14,7 +14,7 @@ import { t } from '../i18n/language';
 import { DetailsCard } from '../updates/UpdateDetail';
 import { versionText } from '../updates/versions';
 import { InstalledAction } from './InstalledAction';
-import { listInstalled } from './installedList';
+import { findApp, isSameApp, listInstalled } from './installedList';
 
 const TEXT = {
   get search() {
@@ -63,11 +63,12 @@ export function useInstalled(active: boolean) {
   const all = useMemo(() => listInstalled(apps?.values() ?? NO_APPS, ''), [apps]);
   const listed = useMemo(() => listInstalled(all, typed), [all, typed]);
   const icons = useInstalledIcons(active ? all : NO_APPS).data;
-  const selected = (selectedId && apps?.get(selectedId.toLowerCase())) || null;
+  const selected = useMemo(() => (selectedId ? findApp(all, selectedId) : null), [all, selectedId]);
   // The selected app was uninstalled and left the list; its page then says so until another app is picked.
   const lastSelected = useRef(selected);
   if (selected) lastSelected.current = selected;
-  const removed = !selected && lastSelected.current?.id === selectedId ? lastSelected.current : null;
+  const last = lastSelected.current;
+  const removed = !selected && selectedId && last && isSameApp(last.id, selectedId) ? last : null;
   return { typed, setTyped, removed, selected, setSelectedId, all, listed, icons };
 }
 
