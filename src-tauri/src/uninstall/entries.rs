@@ -60,7 +60,12 @@ pub struct Entry {
 
 impl Entry {
     pub fn opens_window(&self) -> bool {
-        !self.windows_installer && self.quiet_uninstall.is_empty()
+        !self.windows_installer && !self.is_portable() && self.quiet_uninstall.is_empty()
+    }
+
+    /// winget put the program there without an installer, and deletes it itself.
+    fn is_portable(&self) -> bool {
+        self.uninstall.starts_with("winget uninstall ")
     }
 }
 
@@ -135,6 +140,18 @@ pub mod tests {
         assert_eq!(found(r"ARP\User\X64\Orchard"), Some(Place::User));
         assert_eq!(found(r"arp\machine\x64\orchard"), Some(Place::Machine64));
         assert_eq!(found(r"ARP\Machine\X86\Orchard"), None);
+    }
+
+    #[test]
+    fn only_an_installer_without_a_silent_command_opens_a_window() {
+        let plain = entry(Place::User, "a", "A");
+        assert!(plain.opens_window());
+        let mut quiet = plain.clone();
+        quiet.quiet_uninstall = r"C:\App\uninstall.exe /S".into();
+        assert!(!quiet.opens_window());
+        let mut portable = plain;
+        portable.uninstall = "winget uninstall --product-code A.A_Microsoft.Winget.Source_8wekyb3d8bbwe".into();
+        assert!(!portable.opens_window());
     }
 
     #[test]
