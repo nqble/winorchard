@@ -55,7 +55,7 @@ ones and retry failed ones. Close the window and they carry on in the notificati
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/queue-dark.png">
-  <img src="docs/images/queue-light.png" alt="The queue in the corner: two apps updated, one updating, two waiting">
+  <img src="docs/images/queue-light.png" alt="The queue in the corner: one app updating, two waiting, two done">
 </picture>
 
 ### Discover

@@ -263,6 +263,6 @@
   "Remove {0} from the queue": "将 {0} 移出队列",
   "You said No to the Windows prompt, so each app that needs it asks on its own.": "您在 Windows 提示中选择了“否”，因此需要权限的应用会各自询问。",
   "In the queue": "已加入队列",
-  "Updating to {0}…": "正在更新到 {0}…",
-  "Installing {0}…": "正在安装 {0}…"
+  "Try {0} again": "重试 {0}",
+  "{0} of {1} finished": "已结束 {0}/{1}"
 }

@@ -45,6 +45,20 @@ export function withState(queue: QueueView, state: QueueItem['state']): QueueIte
   return queue.items.filter((item) => item.state === state);
 }
 
+/** Apps the queue is through with, however they ended. */
+export function finishedCount(queue: QueueView): number {
+  return queue.items.filter((item) => !isPending(item)).length;
+}
+
+/** The open card's groups. The running app is in none of them: the title names it. */
+export function groupItems(queue: QueueView): Record<'attention' | 'waiting' | 'done', QueueItem[]> {
+  return {
+    attention: [...withState(queue, 'failed'), ...withState(queue, 'restart')],
+    waiting: withState(queue, 'waiting'),
+    done: withState(queue, 'done'),
+  };
+}
+
 /** True when the queue ended with nothing left to read, so its card can go by itself. */
 export function endedWell(queue: QueueView): boolean {
   return !queue.running && queue.items.length > 0 && queue.items.every((item) => item.state === 'done');
@@ -66,9 +80,9 @@ export function describe(queue: QueueView): Summary {
 }
 
 function describeRunning(queue: QueueView): Summary {
-  const waiting = withState(queue, 'waiting');
+  const total = queue.items.length;
   const running = withState(queue, 'running')[0];
-  const subtitle = waiting.length > 0 ? t('{0} waiting', waiting.length) : '';
+  const subtitle = total > 1 ? t('{0} of {1} finished', finishedCount(queue), total) : '';
   if (!running) return { title: t('Getting ready…'), subtitle };
   const { action, pkg } = running;
   return { title: ACTION_TEXTS[action].runningTitle(pkg.name), subtitle };

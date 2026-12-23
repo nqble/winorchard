@@ -12,6 +12,7 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
 ### 🛠 Improved
 
+- **A smaller queue.** Open, it leaves the page behind it usable however many apps are in it: failed apps come first, waiting and finished ones fold into one line each, and a bar shows how far it is.
 - **Steadier app logos.** They no longer disappear for a moment after each check for updates.
 - **Logos for Microsoft Store apps.** Most showed only a letter.
 

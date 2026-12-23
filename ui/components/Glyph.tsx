@@ -25,6 +25,7 @@ const GLYPHS = {
   stack: '\uE8F1',
   up: '\uE70E',
   down: '\uE70D',
+  right: '\uE76C',
   puzzle: '\uEA86',
 };
 
