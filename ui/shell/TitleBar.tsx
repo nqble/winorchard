@@ -6,7 +6,7 @@
 import { t } from '../i18n/language';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'preact/hooks';
-import logo from '../../docs/images/logo.svg';
+import logo from '../../docs/images/logo-small.svg';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import type { useAppUpdate } from '../settings/useAppUpdate';
 import { UpdateButton } from './UpdateButton';
