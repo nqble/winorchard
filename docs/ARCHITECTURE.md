@@ -112,4 +112,6 @@ WinOrchard is installed for one account, so this can't protect against a program
   `api/client.ts` and a hook in `api/queries.ts`.
 - **A tab:** a folder in `ui/` with its list and detail components, and a place in `App.tsx`.
 - **An animation:** a `motion-…` class in `styles/motion.css`, timed with its `--motion-…` lengths.
+- **A change to the logo:** edit `docs/images/logo.svg` and `logo-small.svg` (40 pixels and less, also in the title bar), then
+  run `node tools/app-icons.mjs` to make the icon files in `src-tauri/icons/`.
 - **A color or size:** a token in `styles/app.css`, used through its Tailwind class.
