@@ -12,7 +12,8 @@ import { t } from '../i18n/language';
 type Props = { app: Package; facts?: UninstallFacts; onUninstall: () => void; onCancel: () => void };
 
 export function UninstallQuestion({ app, facts, onUninstall, onCancel }: Props) {
-  const isOpen = useIsAppOpen(app).data;
+  // Nobody can say yes before the warning had its chance to show. If the check fails, there is none.
+  const { data: isOpen, isPending: isChecking } = useIsAppOpen(app);
   const group = useRef<HTMLDivElement>(null);
   const question = t('Uninstall {0}?', app.name);
 
@@ -37,7 +38,7 @@ export function UninstallQuestion({ app, facts, onUninstall, onCancel }: Props) 
       </div>
       <div class="ml-auto flex gap-2">
         <Button onClick={onCancel}>{t('Cancel')}</Button>
-        <Button label={t('Uninstall {0}', app.name)} onClick={onUninstall}>
+        <Button label={t('Uninstall {0}', app.name)} disabled={isChecking} onClick={onUninstall}>
           {t('Uninstall')}
         </Button>
       </div>

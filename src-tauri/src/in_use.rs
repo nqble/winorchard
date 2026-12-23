@@ -1,6 +1,6 @@
 //! Which open programs use an app's files: most often the reason its installer failed, though winget only passes on
 //! the installer's own number. Windows only. The queue asks after a failure (`queue/mod.rs`), never before.
-//! Programs running as administrator can't be looked into, so they are missed.
+//! Of a program running as administrator only its own path can be read, not the other files it uses.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -9,6 +9,9 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W, Process32FirstW,
     Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 
 use crate::per_user;
@@ -29,7 +32,10 @@ pub fn programs_using(name: &str) -> Vec<String> {
 fn programs_with_files_in(folders: &[PathBuf]) -> Vec<String> {
     let mut names = BTreeSet::new();
     for process in running_processes() {
-        let files = loaded_files(process);
+        let mut files = loaded_files(process);
+        if files.is_empty() {
+            files.extend(program_path(process));
+        }
         let uses_app = files
             .iter()
             .any(|file| folders.iter().any(|folder| is_in(file, folder)));
@@ -118,7 +124,25 @@ fn running_processes() -> Vec<u32> {
     found
 }
 
-/// The program itself comes first, then its libraries.
+/// Windows tells this much about programs running as administrator too.
+fn program_path(process: u32) -> Option<PathBuf> {
+    const LONGEST_PATH: usize = 32_768;
+    let mut path = vec![0u16; LONGEST_PATH];
+    let mut length = LONGEST_PATH as u32;
+    // SAFETY: Windows writes at most `length` units into `path`, and the handle is closed before it goes out of use.
+    let found = unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        if handle.is_null() {
+            return None;
+        }
+        let found = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length);
+        CloseHandle(handle);
+        found != 0
+    };
+    found.then(|| PathBuf::from(String::from_utf16_lossy(&path[..length as usize])))
+}
+
+/// The program itself comes first, then its libraries. Empty for a program running as administrator.
 fn loaded_files(process: u32) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let Some(list) = Snapshot::take(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, process) else {
@@ -166,6 +190,14 @@ mod tests {
         running.kill().unwrap();
         running.wait().unwrap();
         assert_eq!(found, ["Camera User"]);
+    }
+
+    /// Needs no administrator: the way that works for those programs has to name an ordinary one as well.
+    #[test]
+    fn a_program_is_found_by_its_own_path_alone() {
+        let own = program_path(std::process::id()).unwrap();
+        assert_eq!(lower(&own), lower(&std::env::current_exe().unwrap()));
+        assert_eq!(program_path(0), None);
     }
 
     #[test]
