@@ -1,6 +1,6 @@
 # Proposal: uninstall apps and clean up what they leave behind
 
-**Status: approved 2026-12-22, with the recommended answers in section 6.** Built so far: steps 1 to 3 (section 5).
+**Status: approved 2026-12-22, with the answers in section 6.** Built so far: steps 1 to 3 (section 5).
 Released from 1.1.0 on. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
 
 ## In short
@@ -294,13 +294,14 @@ As everywhere in WinOrchard, this can't protect against a program that already r
 | `src-tauri/src/uninstall/mod.rs` | One uninstall: look before, run winget, wait, look after                       |
 | `uninstall/entries.rs`           | Windows' uninstall entries. `per_user.rs` uses it too, instead of its own copy |
 | `uninstall/outcome.rs`           | Exit codes 3010, 1641 and 1605, and the messages for uninstallers              |
+| `uninstall/store.rs`             | Whether a Store package is really gone, asked of Windows                       |
 | `src-tauri/src/leftovers/mod.rs` | The lists found, kept in `leftovers.json` until they are dealt with            |
 | `leftovers/find.rs`              | The places and the evidence                                                    |
 | `leftovers/names.rs`             | Comparing app and publisher names                                              |
 | `leftovers/guard.rs`             | "Never offered" and the path checks. The only way to a removal                 |
 | `leftovers/remove.rs`, `undo.rs` | Recycle Bin, exports, the journal; and back                                    |
 | `commands/uninstall.rs`          | The installed list, a question's facts, leftovers, remove, keep, undo          |
-| `ui/installed/`                  | `InstalledList`, `InstalledDetail`, `UninstallQuestion`                        |
+| `ui/installed/`                  | `Installed`, `InstalledAction`, `UninstallQuestion`, `installedList.ts`        |
 | `ui/leftovers/`                  | `Leftovers` and `leftoverState.ts` (what is ticked, the button's text)         |
 
 **Changes to what exists:**
@@ -341,7 +342,7 @@ places as a parameter: a temporary folder tree and a test key under `HKCU\Softwa
 
 ### Order
 
-Each is one pull request that works by itself. Sizes include tests: S is under 200 lines, M under 500, L under 900.
+Each is one pull request that works by itself. Steps 1 to 3 are built; 4 is next. Sizes include tests: S is under 200 lines, M under 500, L under 900.
 
 | #   | What                                                                           | Size |
 | --- | ------------------------------------------------------------------------------ | ---- |
@@ -364,13 +365,11 @@ catalog: an MSI for one account and an uninstaller with a window. What that taug
 - A No to the prompt comes back as 1603. The real reason (1730) is only in the event log.
 - winget's background service can list a removed MSIX app for hours, so Windows is asked instead (`uninstall/store.rs`).
 
-**To prove early, before building on it:** that uninstalling with the listed object works for an app outside the catalog
-(3); that an MSI for all accounts asks for rights in Default mode (3); that a folder can be brought back from the Recycle
-Bin by program (5).
+**To prove early, before building on it:** that a folder can be brought back from the Recycle Bin by program (5).
 
-## 6. Open questions
+## 6. Questions and answers
 
-| #   | Question                                                               | Recommended answer                                                                           |
+| #   | Question                                                               | Answer                                                                                       |
 | --- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | 1   | Files that need administrator rights: Recycle Bin or a holding folder? | A holding folder, for an Undo that always works. The account's own files use the Recycle Bin |
 | 2   | One tab more, or a switch on Updates?                                  | A tab                                                                                        |
