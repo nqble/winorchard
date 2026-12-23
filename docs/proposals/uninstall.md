@@ -127,8 +127,8 @@ Four things follow from reading it:
 3. **An app with several installed versions is refused.** It gets its own message.
 4. **Apps outside the catalog can't be found by id.** `Get-WinGetPackage -Id 'ARP\…' -MatchOption Equals` ends with
    `CatalogError`. Listing all apps, picking the one whose id is exactly equal, and handing that object to
-   `Uninstall-WinGetPackage` avoids the search. The listing took about a second. Finding the app this way was tested;
-   uninstalling with it was not.
+   `Uninstall-WinGetPackage` avoids the search. The listing took about a second. Tested with
+   real apps on 2026-12-23 (section 5).
 
 ### The run
 
@@ -355,6 +355,10 @@ Each is one pull request that works by itself. Sizes include tests: S is under 2
 
 After 3 there is something worth releasing. After 4, using it for a while shows whether the matches are right before
 anything can be deleted. 6 and 7 can wait, or never come.
+
+**Proven with real apps on 2026-12-23:** a portable app (jq), an MSI for all accounts (PuTTY, which asked for rights in Default
+mode), Inno Setup (CPU-Z) and NSIS (NSIS itself), all found in winget's catalog. Each was gone afterwards, with nothing left
+behind. Still open: No to Windows' prompt, a Store package, an MSI for one account, an app outside the catalog.
 
 **To prove early, before building on it:** that uninstalling with the listed object works for an app outside the catalog
 (3); that an MSI for all accounts asks for rights in Default mode (3); that a folder can be brought back from the Recycle
