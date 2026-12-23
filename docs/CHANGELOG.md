@@ -3,11 +3,12 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
-## v1.1.0 — the Installed tab
+## v1.1.0 — the Installed tab, and uninstalling
 
 ### ✨ New
 
 - **An Installed tab.** It lists every app on your PC, also those that didn't come from winget, with a box to find one.
+- **Uninstall apps** from that tab, one after another in the queue. WinOrchard says beforehand if the app is open or others may need it, and checks afterwards that it is really gone.
 
 ## v1.0.0 — the first official release
 

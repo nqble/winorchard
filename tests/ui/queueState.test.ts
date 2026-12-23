@@ -10,7 +10,7 @@ import {
   findItem,
   newer,
   queueNeedsAttention,
-  updatedAndGone,
+  settledAndGone,
 } from '../../ui/queue/queueState.ts';
 
 function item(name: string, state: QueueItem['state'], action: QueueItem['action'] = 'update'): QueueItem {
@@ -72,7 +72,7 @@ test('only an app that is not in the queue, or failed there, can be added', () =
 
 test('updated apps that leave the queue are found, so they are not offered again', () => {
   const before = queue(false, item('Git', 'done'), item('OBS', 'failed'), item('VLC', 'done', 'install'));
-  const names = (now: QueueView) => updatedAndGone(before, now).map((pkg) => pkg.name);
+  const names = (now: QueueView) => settledAndGone(before, now).map((pkg) => pkg.name);
   assert.deepEqual(names(EMPTY_QUEUE), ['Git']);
   assert.deepEqual(names(before), []);
   assert.deepEqual(names(queue(true, item('Git', 'waiting'))), [], 'added again: still in the queue');
@@ -82,4 +82,17 @@ test('an older picture of the queue never replaces a newer one', () => {
   const current = { ...EMPTY_QUEUE, revision: 5 };
   assert.equal(newer(current, { ...EMPTY_QUEUE, revision: 4 }), current);
   assert.equal(newer(current, { ...EMPTY_QUEUE, revision: 6 }).revision, 6);
+});
+
+test('an uninstalled app is never called updated or ready', () => {
+  const gone = item('VLC', 'done', 'uninstall');
+  assert.equal(describe(queue(true, item('VLC', 'running', 'uninstall'))).title, 'Uninstalling VLC');
+  assert.equal(describe(queue(false, gone)).title, 'VLC is uninstalled');
+  assert.equal(describe(queue(false, item('Git', 'done'), gone)).title, '2 done');
+});
+
+test('an uninstalled app that left the queue leaves the list of updates too', () => {
+  const gone = item('VLC', 'done', 'uninstall');
+  assert.deepEqual(settledAndGone(queue(true, gone), queue(false)), [gone.pkg]);
+  assert.deepEqual(settledAndGone(queue(true, item('Git', 'done', 'install')), queue(false)), []);
 });

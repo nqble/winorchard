@@ -3,12 +3,13 @@
  * list is the one each check for updates saves (`useInstalledApps`), so it opens at once. Apps winget's catalog doesn't
  * have are listed too; there is less to say about them.
  */
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { Package } from '../api/client';
 import { useInstalledApps, useInstalledIcons, usePackageDetails, useUpdates } from '../api/queries';
 import { AppHeader } from '../components/AppHeader';
 import { AppRow } from '../components/AppRow';
 import { BusyRing } from '../components/Busy';
+import { Glyph } from '../components/Glyph';
 import { t } from '../i18n/language';
 import { DetailsCard } from '../updates/UpdateDetail';
 import { versionText } from '../updates/versions';
@@ -63,7 +64,11 @@ export function useInstalled(active: boolean) {
   const listed = useMemo(() => listInstalled(all, typed), [all, typed]);
   const icons = useInstalledIcons(active ? all : NO_APPS).data;
   const selected = (selectedId && apps?.get(selectedId.toLowerCase())) || null;
-  return { typed, setTyped, selected, setSelectedId, all, listed, icons };
+  // The selected app was uninstalled and left the list; its page then says so until another app is picked.
+  const lastSelected = useRef(selected);
+  if (selected) lastSelected.current = selected;
+  const removed = !selected && lastSelected.current?.id === selectedId ? lastSelected.current : null;
+  return { typed, setTyped, removed, selected, setSelectedId, all, listed, icons };
 }
 
 type InstalledState = ReturnType<typeof useInstalled>;
@@ -113,14 +118,15 @@ function ListStatus({ state }: { state: InstalledState }) {
 }
 
 export function InstalledDetail({ state, busy }: { state: InstalledState; busy: boolean }) {
-  const { selected, icons } = state;
+  const { selected, removed, icons } = state;
+  if (!selected && removed) return <Removed app={removed} />;
   if (!selected) return <p class="m-auto p-6 text-center text-muted">{TEXT.choose}</p>;
   const icon = icons?.[selected.id.toLowerCase()];
   // Keyed by app, so one app's result doesn't show on the next.
   return selected.source ? (
     <CatalogApp key={selected.id} pkg={selected} icon={icon} busy={busy} />
   ) : (
-    <OtherApp key={selected.id} pkg={selected} icon={icon} />
+    <OtherApp key={selected.id} pkg={selected} icon={icon} busy={busy} />
   );
 }
 
@@ -138,12 +144,22 @@ function CatalogApp({ pkg, icon, busy }: { pkg: Package; icon?: string; busy: bo
 }
 
 /** Installed without winget, and winget doesn't know it: there are no details and no updates to offer. */
-function OtherApp({ pkg, icon }: { pkg: Package; icon?: string }) {
+function OtherApp({ pkg, icon, busy }: { pkg: Package; icon?: string; busy: boolean }) {
   return (
     <article class="motion-rise-inside flex flex-col p-8 pt-4">
       <AppHeader pkg={pkg} icon={icon} />
       <Facts pkg={pkg} source={TEXT.noSource} />
+      <InstalledAction installed={pkg} busy={busy} />
     </article>
+  );
+}
+
+function Removed({ app }: { app: Package }) {
+  return (
+    <p role="status" class="motion-rise m-auto flex items-center gap-2 p-6 text-success">
+      <Glyph name="check" size={14} />
+      {t('{0} is uninstalled', app.name)}
+    </p>
   );
 }
 

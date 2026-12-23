@@ -25,25 +25,12 @@ pub fn is_same_app(listed: &str, name: &str) -> bool {
 
 #[cfg(windows)]
 fn installed_names() -> Vec<String> {
-    use winreg::RegKey;
-    use winreg::enums::HKEY_CURRENT_USER;
+    use crate::uninstall::entries::{self, Place};
 
-    let Ok(uninstall) =
-        RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
-    else {
-        return Vec::new();
-    };
-    let display_name = |key: String| {
-        uninstall
-            .open_subkey(key)
-            .ok()?
-            .get_value::<String, _>("DisplayName")
-            .ok()
-    };
-    uninstall
-        .enum_keys()
-        .filter_map(Result::ok)
-        .filter_map(display_name)
+    let entries = entries::all().into_iter();
+    entries
+        .filter(|entry| entry.place == Place::User)
+        .map(|entry| entry.name)
         .collect()
 }
 

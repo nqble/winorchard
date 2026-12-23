@@ -11,10 +11,10 @@ pub mod rank;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{debug, powershell};
+use crate::{debug, powershell, uninstall};
 
 /// Every script starts like this: stop on the first error, print UTF-8, load winget's module.
-const PRELUDE: &str = "$ErrorActionPreference='Stop';\
+pub const PRELUDE: &str = "$ErrorActionPreference='Stop';\
     [Console]::OutputEncoding=[Text.Encoding]::UTF8;\
     Import-Module Microsoft.WinGet.Client;";
 
@@ -104,19 +104,22 @@ pub fn search(query: &str) -> Result<Vec<Package>, String> {
     Ok(rank::best_first(results, query))
 }
 
-/// Whether to update an installed app or install a new one.
+/// What the queue does with an app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Update,
     Install,
+    Uninstall,
 }
 
-/// Updates or installs one app, silently. Runs with the current user's rights.
-pub fn run_action(action: Action, id: &str, source: &str) -> Outcome {
+/// Updates, installs or uninstalls one app. Runs with the current user's rights.
+pub fn run_action(action: Action, package: &Package) -> Outcome {
+    let (id, source) = (package.id.as_str(), package.source.as_str());
     let cmdlet = match action {
         Action::Update => "Update-WinGetPackage",
         Action::Install => "Install-WinGetPackage",
+        Action::Uninstall => return uninstall::run(package),
     };
     let script = format!("{PRELUDE}{}", action_script(cmdlet));
     let env = [("WINORCHARD_ID", id), ("WINORCHARD_SOURCE", source)];

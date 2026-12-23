@@ -43,6 +43,15 @@ pub fn remember_updated(updates: &Path, installed: &Path, package: &Package) {
     save(installed, &all);
 }
 
+/// An app that was uninstalled leaves both lists.
+pub fn remember_uninstalled(updates: &Path, installed: &Path, package: &Package) {
+    for file in [updates, installed] {
+        let mut known = load(file);
+        known.retain(|app| !app.id.eq_ignore_ascii_case(&package.id));
+        save(file, &known);
+    }
+}
+
 pub fn save(file: &Path, packages: &[Package]) {
     let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
         .and_then(|_| fs::write(file, serde_json::to_string(packages).unwrap_or_default()));
@@ -97,6 +106,24 @@ mod tests {
         let known = load(&installed);
         assert_eq!((known[0].version.as_str(), &known[0].available), ("2", &None));
         assert_eq!(known[1], app("B.B"));
+    }
+
+    #[test]
+    fn an_uninstalled_app_leaves_both_lists() {
+        let folder = tempfile::tempdir().unwrap();
+        let (updates, installed) = (folder.path().join("updates.json"), folder.path().join("installed.json"));
+        let app = |id: &str| Package {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: Some("2".into()),
+            source: "winget".into(),
+        };
+        save(&updates, &[app("A.A")]);
+        save(&installed, &[app("A.A"), app("B.B")]);
+        remember_uninstalled(&updates, &installed, &app("a.a"));
+        assert!(load(&updates).is_empty());
+        assert_eq!(load(&installed), [app("B.B")]);
     }
 
     #[test]

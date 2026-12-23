@@ -156,6 +156,39 @@ async runTopgradeStep(id: string, preview: boolean) : Promise<Result<SystemResul
 }
 },
 /**
+ * Whether the app can be uninstalled here, and what to know before.
+ */
+async uninstallFacts(pkg: Package) : Promise<Result<UninstallFacts, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("uninstall_facts", { pkg }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether the app is running, or another program uses its files.
+ */
+async isAppOpen(pkg: Package) : Promise<Result<boolean, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("is_app_open", { pkg }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Windows Settings > Apps > Installed apps, for an app that can't be uninstalled here.
+ */
+async openWindowsApps() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_windows_apps") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The queue as it is now, for a window that just opened.
  */
 async queue() : Promise<QueueView> {
@@ -232,9 +265,9 @@ quitRequested: "quit-requested"
 /** user-defined types **/
 
 /**
- * Whether to update an installed app or install a new one.
+ * What the queue does with an app.
  */
-export type Action = "update" | "install"
+export type Action = "update" | "install" | "uninstall"
 /**
  * What the window is doing, as it last reported.
  */
@@ -257,6 +290,18 @@ export type ItemState = "waiting" | "running" | "done" |
  * Done, but Windows has to restart to finish it.
  */
 "restart" | "failed"
+/**
+ * Whether the window offers to uninstall an app.
+ */
+export type Offer = "yes" | 
+/**
+ * WinOrchard runs on it, or it is WinOrchard.
+ */
+"neededHere" | 
+/**
+ * The app asked Windows not to offer it.
+ */
+"refused"
 /**
  * An app as the window shows it: installed (with an update) or found in the catalog.
  */
@@ -321,6 +366,14 @@ export type TopgradeStep = { name: string;
  * Topgrade's id for `--only`; `None` when WinOrchard can't run the step on its own.
  */
 id: string | null; status: string }
+/**
+ * What a person should know before they say yes.
+ */
+export type UninstallFacts = { offer: Offer; opensWindow: boolean; 
+/**
+ * A runtime that other apps may need.
+ */
+shared: boolean }
 
 /** tauri-specta globals **/
 

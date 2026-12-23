@@ -3,7 +3,7 @@
  * a development build starts); this file turns its `{ status, data | error }` results into plain values or thrown
  * errors, which is what TanStack Query expects. Queries and mutations built on it are in `queries.ts`.
  */
-import { commands } from '../bindings';
+import { commands, type Package } from '../bindings';
 
 type Result<T> = { status: 'ok'; data: T } | { status: 'error'; error: string };
 
@@ -21,6 +21,8 @@ export const api = {
   listUpdates: () => unwrap(commands.listUpdates()),
   searchPackages: (query: string) => unwrap(commands.searchPackages(query)),
   installedApps: () => commands.installedApps(),
+  uninstallFacts: (pkg: Package) => unwrap(commands.uninstallFacts(pkg)),
+  isAppOpen: (pkg: Package) => unwrap(commands.isAppOpen(pkg)),
   packageDetails: (id: string, source: string) => unwrap(commands.packageDetails(id, source)),
 };
 

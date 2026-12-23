@@ -65,6 +65,16 @@ export function useInstalledApps() {
   });
 }
 
+/** What to know before uninstalling. Kept while the page is open: the uninstaller takes away what it is read from. */
+export function useUninstallFacts(pkg: Package) {
+  const queryKey = ['uninstall-facts', pkg.id, pkg.version];
+  return useQuery({ queryKey, queryFn: () => api.uninstallFacts(pkg), staleTime: Infinity, gcTime: 0, retry: false });
+}
+
+export function useIsAppOpen(pkg: Package) {
+  return useQuery({ queryKey: ['is-app-open', pkg.id], queryFn: () => api.isAppOpen(pkg), gcTime: 0, retry: false });
+}
+
 export function useTopgradeAvailable(active: boolean) {
   return useQuery({ queryKey: ['topgrade-available'], queryFn: api.topgradeAvailable, enabled: active });
 }

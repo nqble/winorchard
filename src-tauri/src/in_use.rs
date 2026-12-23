@@ -10,10 +10,9 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W, Process32FirstW,
     Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
 };
-use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 use crate::per_user;
+use crate::uninstall::entries;
 
 /// `C:\`, `Program Files`, the app: anything shorter holds other apps too.
 const MIN_FOLDER_PARTS: usize = 4;
@@ -55,28 +54,11 @@ fn lower(path: &Path) -> PathBuf {
 
 /// From Windows' uninstall entries. Few name the folder itself, but most name a file in it.
 fn install_folders(name: &str) -> Vec<PathBuf> {
-    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
-    const UNINSTALL_32_BIT: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
-    let lists = [
-        (HKEY_LOCAL_MACHINE, UNINSTALL),
-        (HKEY_LOCAL_MACHINE, UNINSTALL_32_BIT),
-        (HKEY_CURRENT_USER, UNINSTALL),
-    ];
-    let mut folders = Vec::new();
-    for (root, path) in lists {
-        let Ok(list) = RegKey::predef(root).open_subkey(path) else {
-            continue;
-        };
-        for entry in list.enum_keys().flatten().filter_map(|key| list.open_subkey(key).ok()) {
-            let value = |name: &str| entry.get_value::<String, _>(name).unwrap_or_default();
-            if per_user::is_same_app(&value("DisplayName"), name) {
-                let place = value("InstallLocation");
-                let files = [value("UninstallString"), value("DisplayIcon")];
-                folders.extend(folders_named_by(&place, &files));
-            }
-        }
-    }
-    folders
+    let entries = entries::all().into_iter();
+    entries
+        .filter(|entry| per_user::is_same_app(&entry.name, name))
+        .flat_map(|entry| folders_named_by(&entry.folder, &[entry.uninstall, entry.icon]))
+        .collect()
 }
 
 fn folders_named_by(place: &str, files: &[String]) -> Vec<PathBuf> {

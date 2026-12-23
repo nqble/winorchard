@@ -47,10 +47,15 @@ pub fn explain(status: &str, code: Option<&str>, exit: Option<u32>, detail: Opti
         .and_then(explain_code)
         .map(str::to_string)
         .unwrap_or_else(|| explain_status(status, detail));
+    with_codes(&text, code, exit)
+}
+
+/// The window keeps these at the end when it translates `text`.
+pub fn with_codes(text: &str, code: Option<&str>, exit: Option<u32>) -> String {
     match (code, exit.filter(|exit| *exit != 0)) {
         (Some(code), Some(exit)) => format!("{text} ({code}, exit code {exit})"),
         (Some(code), None) => format!("{text} ({code})"),
-        (None, _) => text,
+        (None, _) => text.to_owned(),
     }
 }
 
