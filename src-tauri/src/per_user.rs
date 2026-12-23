@@ -1,5 +1,5 @@
-//! Which apps are installed for this Windows account only. Windows lists them under HKEY_CURRENT_USER's Uninstall
-//! key; updating them as administrator can put them in the wrong account, so batches update them the normal way.
+//! Which apps are installed for this Windows account only, from Windows' uninstall entries (`uninstall/entries.rs`).
+//! Updating them as administrator can put them in the wrong account, so batches update them the normal way.
 //! Windows only; elsewhere nothing counts as per-user.
 
 #[cfg(windows)]
@@ -25,11 +25,11 @@ pub fn is_same_app(listed: &str, name: &str) -> bool {
 
 #[cfg(windows)]
 fn installed_names() -> Vec<String> {
-    use crate::uninstall::entries::{self, Place};
+    use crate::uninstall::entries;
 
     let entries = entries::all().into_iter();
     entries
-        .filter(|entry| entry.place == Place::User)
+        .filter(|entry| entry.own_account)
         .map(|entry| entry.name)
         .collect()
 }

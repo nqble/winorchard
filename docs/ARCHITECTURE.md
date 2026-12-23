@@ -49,6 +49,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `uninstall/mod.rs`       | One uninstall: runs winget, then checks that the app is gone; which apps it is not offered for.                     |
 | `uninstall/entries.rs`   | Windows' list of installed programs: how each is uninstalled, its folder and its account.                           |
 | `uninstall/outcome.rs`   | What an uninstaller's exit code means, and its messages.                                                            |
+| `uninstall/store.rs`     | Whether a Store package is really gone, asked of Windows: winget's list can stay behind.                            |
 | `icon_cache.rs`          | Keeps found icons on disk, and says when one is looked up again.                                                    |
 | `icons.rs`, `icons.ps1`  | App icons for the lists, from Windows' uninstall entries and Start menu.                                            |
 | `sample.rs`              | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                 |

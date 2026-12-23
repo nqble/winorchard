@@ -54,6 +54,8 @@ pub struct Entry {
     pub icon: String,
     /// Installed by Windows Installer (an .msi), which can always work without a window.
     pub windows_installer: bool,
+    /// Installed for this account only. The list alone doesn't say: every .msi is in the one for everyone.
+    pub own_account: bool,
     /// The program asked Windows not to offer uninstalling it.
     pub no_remove: bool,
 }
@@ -85,6 +87,8 @@ fn read_entry(place: Place, list: &RegKey, key: String) -> Option<Entry> {
     let text = |name: &str| entry.get_value::<String, _>(name).unwrap_or_default();
     let is_on = |name: &str| entry.get_value::<u32, _>(name).is_ok_and(|value| value == 1);
     let name = text("DisplayName");
+    let windows_installer = is_on("WindowsInstaller");
+    let own_account = place == Place::User || (windows_installer && is_msi_of_this_account(&key));
     (!name.is_empty()).then(|| Entry {
         place,
         name,
@@ -92,10 +96,38 @@ fn read_entry(place: Place, list: &RegKey, key: String) -> Option<Entry> {
         uninstall: text("UninstallString"),
         quiet_uninstall: text("QuietUninstallString"),
         icon: text("DisplayIcon"),
-        windows_installer: is_on("WindowsInstaller"),
+        windows_installer,
+        own_account,
         no_remove: is_on("NoRemove"),
         key,
     })
+}
+
+/// Windows Installer keeps the products of each account in that account's part of the registry.
+fn is_msi_of_this_account(product: &str) -> bool {
+    const PRODUCTS: &str = r"Software\Microsoft\Installer\Products";
+    let Some(packed) = packed(product) else {
+        return false;
+    };
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    user.open_subkey(format!(r"{PRODUCTS}\{packed}")).is_ok()
+}
+
+/// How Windows Installer writes a product code there: without its signs, and with each group's characters turned round.
+fn packed(product: &str) -> Option<String> {
+    const GROUPS: [usize; 11] = [8, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2];
+    let plain: Vec<char> = product.chars().filter(char::is_ascii_hexdigit).collect();
+    if plain.len() != GROUPS.iter().sum::<usize>() {
+        return None;
+    }
+    let mut rest = plain.as_slice();
+    let mut packed = String::new();
+    for size in GROUPS {
+        let (group, after) = rest.split_at(size);
+        packed.extend(group.iter().rev());
+        rest = after;
+    }
+    Some(packed)
 }
 
 /// The entry of an app winget lists. An app outside the catalog has its place and key in the id. For the others only the
@@ -126,6 +158,7 @@ pub mod tests {
             quiet_uninstall: String::new(),
             icon: String::new(),
             windows_installer: false,
+            own_account: place == Place::User,
             no_remove: false,
         }
     }
@@ -140,6 +173,14 @@ pub mod tests {
         assert_eq!(found(r"ARP\User\X64\Orchard"), Some(Place::User));
         assert_eq!(found(r"arp\machine\x64\orchard"), Some(Place::Machine64));
         assert_eq!(found(r"ARP\Machine\X86\Orchard"), None);
+    }
+
+    #[test]
+    fn a_product_code_is_packed_as_windows_installer_does() {
+        let code = "{12345678-9ABC-DEF0-1234-56789ABCDEF0}";
+        assert_eq!(packed(code).unwrap(), "87654321CBA90FED21436587A9CBED0F");
+        assert_eq!(packed("Orchard"), None);
+        assert!(!is_msi_of_this_account(code));
     }
 
     #[test]

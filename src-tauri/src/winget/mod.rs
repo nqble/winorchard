@@ -5,7 +5,7 @@
 pub mod cache;
 pub mod details;
 pub mod errors;
-mod parts;
+pub mod parts;
 pub mod rank;
 
 use serde::{Deserialize, Serialize};
@@ -76,6 +76,7 @@ pub fn list_updates() -> Result<Vec<Package>, String> {
             powershell::run(&script, &[])
                 .and_then(|json| parse_rows(&json))
                 .map(parts::without_parts)
+                .map(uninstall::store::without_removed)
         },
         |found| format!("{} found", found.len()),
     )?;

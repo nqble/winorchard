@@ -10,7 +10,7 @@ const STORE_PREFIX: &str = r"MSIX\";
 
 /// Where Windows keeps each package's folder, for this account.
 #[cfg(windows)]
-const PACKAGES: &str =
+pub const PACKAGES: &str =
     r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
 pub fn without_parts(mut packages: Vec<Package>) -> Vec<Package> {

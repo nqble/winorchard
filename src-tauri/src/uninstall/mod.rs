@@ -5,6 +5,7 @@
 
 pub mod entries;
 mod outcome;
+pub mod store;
 
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use specta::Type;
 use crate::queue::order::{self, Rank};
 use crate::winget::{self, Outcome, Package};
 use crate::{debug, in_use, powershell, sample};
-use entries::{Entry, Place};
+use entries::Entry;
 use outcome::{Answer, Next, done, failed};
 
 /// For an uninstaller that keeps working after it ended: one without a window, and one a person has to click through.
@@ -28,7 +29,15 @@ const STILL_THERE: &str = "The app is still installed. Its uninstaller was cance
 const FIND_APP: &str = "function Find-App{@(Get-WinGetPackage | Where-Object \
     {$_.Id -eq $env:WINORCHARD_ID -and [string]$_.Source -eq $env:WINORCHARD_SOURCE})};";
 
-const UNINSTALL: &str = "$app=Find-App;$r=$null;$status='NotListed';$code='';$detail='';\
+/// Windows Installer answers 1603 for every failure. If the reason was missing administrator rights (1730, 1925), it says so
+/// only in the event log, as 10000 more.
+const REAL_EXIT: &str = "function Get-RealExit($exit,$since){\
+    if($exit -ne 1603){return $exit};\
+    $why=@{LogName='Application';ProviderName='MsiInstaller';Id=11730,11925;StartTime=$since};\
+    $event=Get-WinEvent -FilterHashtable $why -MaxEvents 1 -ErrorAction SilentlyContinue;\
+    if($event){$event.Id-10000}else{$exit}};";
+
+const UNINSTALL: &str = "$since=Get-Date;$app=Find-App;$r=$null;$status='NotListed';$code='';$detail='';\
     if($app.Count -gt 1){$status='Several'}\
     elseif($app.Count -eq 1){\
         try{\
@@ -36,7 +45,7 @@ const UNINSTALL: &str = "$app=Find-App;$r=$null;$status='NotListed';$code='';$de
             $status=[string]$r.Status;$e=$r.ExtendedErrorCode\
         }catch{$status='Failed';$e=$_.Exception};\
         if($e){$code='0x{0:X8}' -f $e.HResult;$detail=[string]$e.Message}};\
-    [pscustomobject]@{Status=$status;Code=$code;Exit=[uint32]$r.UninstallerErrorCode;Detail=$detail;\
+    [pscustomobject]@{Status=$status;Code=$code;Exit=[uint32](Get-RealExit $r.UninstallerErrorCode $since);Detail=$detail;\
     Listed=(Find-App).Count -gt 0} | ConvertTo-Json -Compress";
 
 const IS_LISTED: &str = "(Find-App).Count -gt 0";
@@ -129,6 +138,7 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
     } else {
         "Silent"
     };
+    let store_packages = store::families();
     let mut answer = ask_winget(package, mode)?;
     if answer.next() == Next::AskForRights && mode == "Silent" {
         answer = ask_winget(package, "Default")?;
@@ -139,6 +149,9 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
         Next::AskForRights => return Err(answer.failure()),
         Next::Wait { restart_needed } => restart_needed,
     };
+    if entry.is_none() && store::is_removed(&package.id, &store_packages) {
+        return Ok(done(restart_needed));
+    }
     let is_gone = || is_missing_one(before, &entries::all());
     if wait_until(is_gone, longest_wait(&package.id, entry), LOOK_EVERY) && !is_listed(package)? {
         return Ok(done(restart_needed));
@@ -148,7 +161,7 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
 
 /// An .msi installed for everyone needs administrator rights, and can only ask for them when it may show its window.
 fn asks_with_a_window(entry: &Entry) -> bool {
-    entry.windows_installer && entry.place != Place::User
+    entry.windows_installer && !entry.own_account
 }
 
 fn longest_wait(id: &str, entry: Option<&Entry>) -> Duration {
@@ -198,13 +211,14 @@ fn run_script(prelude: &str, script: &str, package: &Package, mode: &str) -> Res
         ("WINORCHARD_SOURCE", package.source.as_str()),
         ("WINORCHARD_MODE", mode),
     ];
-    powershell::run(&format!("{prelude}{FIND_APP}{script}"), &env)
+    powershell::run(&format!("{prelude}{FIND_APP}{REAL_EXIT}{script}"), &env)
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
 
+    use super::entries::Place;
     use super::entries::tests::entry;
     use super::*;
 
@@ -255,6 +269,19 @@ mod tests {
     }
 
     #[test]
+    fn missing_rights_are_read_from_the_event_log() {
+        let refused = |event: &str| {
+            let uninstaller = format!(
+                "function script:Get-WinEvent{{{event}}};\
+                 [pscustomobject]@{{Status='UninstallError';UninstallerErrorCode=1603;ExtendedErrorCode=[Exception]::new('x')}}"
+            );
+            pretend(&uninstaller, &app("Orchard.Other"))
+        };
+        assert_eq!(refused("[pscustomobject]@{Id=11730}").next(), Next::AskForRights);
+        assert_eq!(refused("").exit, Some(1603));
+    }
+
+    #[test]
     fn an_app_that_is_gone_or_there_twice_is_never_uninstalled() {
         let never = "throw 'must not run'";
         assert_eq!(pretend(never, &app("Orchard")).status, "NotListed");
@@ -288,7 +315,7 @@ mod tests {
         msi.windows_installer = true;
         assert!(asks_with_a_window(&msi) && !msi.opens_window());
         assert!(!asks_with_a_window(&Entry {
-            place: Place::User,
+            own_account: true,
             ..msi.clone()
         }));
         assert!(!asks_with_a_window(&entry(Place::Machine64, "b", "B")));

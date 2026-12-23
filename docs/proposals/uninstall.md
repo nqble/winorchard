@@ -356,9 +356,13 @@ Each is one pull request that works by itself. Sizes include tests: S is under 2
 After 3 there is something worth releasing. After 4, using it for a while shows whether the matches are right before
 anything can be deleted. 6 and 7 can wait, or never come.
 
-**Proven with real apps on 2026-12-23:** a portable app (jq), an MSI for all accounts (PuTTY, which asked for rights in Default
-mode), Inno Setup (CPU-Z) and NSIS (NSIS itself), all found in winget's catalog. Each was gone afterwards, with nothing left
-behind. Still open: No to Windows' prompt, a Store package, an MSI for one account, an app outside the catalog.
+**Proven with real apps on 2026-12-23**, all gone afterwards with nothing left behind: portable (jq), MSI for all accounts
+(PuTTY; also No to Windows' prompt), Inno Setup (CPU-Z), NSIS (NSIS itself), MSIX (NanaZip), and two made-up apps outside the
+catalog: an MSI for one account and an uninstaller with a window. What that taught:
+
+- Windows lists every MSI under "for everyone". Only `HKCU\Software\Microsoft\Installer\Products` tells whose it is.
+- A No to the prompt comes back as 1603. The real reason (1730) is only in the event log.
+- winget's background service can list a removed MSIX app for hours, so Windows is asked instead (`uninstall/store.rs`).
 
 **To prove early, before building on it:** that uninstalling with the listed object works for an app outside the catalog
 (3); that an MSI for all accounts asks for rights in Default mode (3); that a folder can be brought back from the Recycle
