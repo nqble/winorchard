@@ -5,9 +5,11 @@ import {
   DEFAULT_PREFERENCES,
   packageKey,
   readPreferences,
+  savePreferences,
   savedShortcuts,
   visibleUpdate,
 } from '../../ui/settings/preferences.ts';
+import { toggled } from '../../ui/system/stepLook.ts';
 
 const pkg = { name: 'Example', id: 'Example.App', source: 'winget', version: '1', available: '2' };
 
@@ -39,4 +41,14 @@ test('new apps keep their shortcuts, without a question, unless that was changed
   stored = JSON.stringify({ desktopShortcuts: false, askShortcuts: true });
   assert.deepEqual(savedShortcuts(), { desktop: false, startMenu: true });
   assert.equal(readPreferences().askShortcuts, true);
+});
+
+test('a tool switched off on the System tab is still off after the window closed', () => {
+  let stored = '{}';
+  const storage = { getItem: () => stored, setItem: (_key: string, value: string) => (stored = value) };
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+  assert.deepEqual(readPreferences().toolsOff, [], 'settings saved before it existed');
+  savePreferences({ ...readPreferences(), toolsOff: toggled([], 'tailscale') });
+  assert.deepEqual(readPreferences().toolsOff, ['tailscale']);
+  assert.deepEqual(toggled(['scoop', 'tailscale'], 'tailscale'), ['scoop']);
 });
