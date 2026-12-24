@@ -24,6 +24,7 @@ WinOrchard updates, installs and looks after your Windows apps in one window, on
 ### ✨ New
 
 - **WinOrchard updates itself.** One click in the title bar downloads the new version, installs it out of sight and opens it again.
+- **Nothing else to install.** winget's PowerShell module comes with WinOrchard.
 - **A queue.** Press Update on as many apps as you like, or install new ones meanwhile: they run one after another, with progress in the bottom right corner. Remove waiting apps, or try failed ones again.
 - **Release notes.** They open once after an update, and any time from Settings.
 - **No unwanted shortcuts.** Install apps without a desktop shortcut or Start menu entry: set it once in Settings, or choose each time. Updates can't put a desktop shortcut back. WinOrchard's own installer offers both choices too.
