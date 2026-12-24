@@ -1,8 +1,10 @@
 //! The System tab's work: finding Topgrade, asking it which tools it can update here (a dry run), previewing one
-//! step and running the steps the user chose. Windows-only. Reading Topgrade's output is in `steps.rs`.
+//! step and running the steps the user chose. Windows-only. Reading Topgrade's output is in `steps.rs`
+//! and `words.rs`.
 //! Tauri manages one `Topgrade` for the whole app (see `main.rs`); its commands are in `commands/system.rs`.
 
 pub mod steps;
+mod words;
 
 use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
@@ -64,7 +66,7 @@ impl Topgrade {
         ];
         args.extend(NEVER_RUN);
         let report = run(&args, true)?;
-        if !report.output.contains("- Summary") {
+        if !steps::has_summary(&report.output) {
             let reason = if report.output.is_empty() {
                 "Topgrade returned no summary.".into()
             } else {
@@ -83,18 +85,7 @@ impl Topgrade {
         if !self.offered_steps()?.contains(id) {
             return Err("Refresh the System tab and select an available step.".into());
         }
-        let mode = if preview { "--dry-run" } else { "--yes" };
-        let args = [
-            "--only",
-            id,
-            "--no-ask-retry",
-            "--notify-end",
-            "never",
-            "--disable",
-            "self_update",
-            mode,
-        ];
-        let mut result = run(&args, true)?;
+        let mut result = run(&step_args(id, preview), true)?;
         if preview && result.success {
             result.output = planned_commands(&result.output).unwrap_or(result.output);
         }
@@ -108,13 +99,27 @@ impl Topgrade {
     }
 }
 
+/// A preview differs from the run only in `--dry-run`: with other arguments it could show other commands.
+fn step_args(id: &str, preview: bool) -> Vec<&str> {
+    let mut args = vec![
+        "--only",
+        id,
+        "--yes",
+        "--no-ask-retry",
+        "--notify-end",
+        "never",
+        "--disable",
+        "self_update",
+    ];
+    if preview {
+        args.push("--dry-run");
+    }
+    args
+}
+
 /// The commands a dry run lists ("Dry running: …"), one per line; `None` when it lists none.
 fn planned_commands(output: &str) -> Option<String> {
-    let commands: Vec<&str> = output
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("Dry running:"))
-        .map(str::trim)
-        .collect();
+    let commands: Vec<&str> = output.lines().filter_map(words::planned_command).collect();
     (!commands.is_empty()).then(|| commands.join("\n"))
 }
 
@@ -163,6 +168,14 @@ mod tests {
             Some("npm update -g\npnpm update -g")
         );
         assert_eq!(planned_commands("nothing planned"), None);
+    }
+
+    /// Topgrade lists `store updates` without `--yes`, but runs `store updates --apply` with it.
+    #[test]
+    fn a_preview_is_asked_for_exactly_as_the_run() {
+        let mut preview = step_args("microsoft_store", true);
+        assert_eq!(preview.pop(), Some("--dry-run"));
+        assert_eq!(preview, step_args("microsoft_store", false));
     }
 
     #[test]
