@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -118,7 +118,7 @@ impl Helper {
             Ok(listener) => listener,
             Err(error) => return Start::Failed(error.to_string()),
         };
-        let process = match run_as_administrator(&helper_script(&allowed, &name)) {
+        let process = match run_as_administrator(&helper_script(&allowed, &name, powershell::bundled_modules())) {
             Ok(process) => process,
             Err(start) => return start,
         };
@@ -247,15 +247,18 @@ fn delete_script(files: &[PathBuf]) -> String {
     )
 }
 
-/// The helper's script. Data (the allow-list, the pipe's name) goes in as base64 and is decoded inside the script, so
-/// nothing in an app's id can change what the script does. It first says whether it has administrator rights, then
-/// answers each id with one line. `Anonymous`: WinOrchard's end of the pipe can't borrow the helper's rights.
-fn helper_script(allowed: &[Allowed], pipe: &str) -> String {
+/// The helper's script. Data (the allow-list, the pipe's name, the bundled modules folder) goes in as base64 and is
+/// decoded inside the script, so nothing in an app's id can change what the script does. It first says whether it has
+/// administrator rights, then answers each id with one line. `Anonymous`: WinOrchard's end of the pipe can't borrow
+/// the helper's rights.
+fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> String {
     let encode = |text: &str| BASE64.encode(text.as_bytes());
     let allowed_json = serde_json::to_string(allowed).unwrap_or_default();
+    let modules = modules.map(|path| encode(&path.to_string_lossy())).unwrap_or_default();
     format!(
-        "$ErrorActionPreference='Stop';Import-Module Microsoft.WinGet.Client;\
-         function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
+        "$ErrorActionPreference='Stop';function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
+         $modules=D '{modules}';if($modules){{$env:PSModulePath=$modules+';'+$env:PSModulePath}};\
+         Import-Module Microsoft.WinGet.Client;\
          $allowed=@(ConvertFrom-Json (D '{allowed}'));\
          $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(D '{pipe}'),[IO.Pipes.PipeDirection]::InOut,\
           [IO.Pipes.PipeOptions]::None,[Security.Principal.TokenImpersonationLevel]::Anonymous);\
@@ -275,20 +278,15 @@ fn helper_script(allowed: &[Allowed], pipe: &str) -> String {
          }}",
         allowed = encode(&allowed_json),
         pipe = encode(pipe),
+        modules = modules,
     )
 }
 
 /// Starts PowerShell with "Run as administrator", which shows the UAC prompt.
 fn run_as_administrator(script: &str) -> Result<ProcessHandle, Start> {
-    // -EncodedCommand takes the script as base64 of UTF-16LE.
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let parameters = format!(
-        "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {}",
-        BASE64.encode(utf16)
-    );
     let file = wide(powershell::protected_executable().as_os_str());
     let verb = wide(OsStr::new("runas"));
-    let parameters = wide(OsStr::new(&parameters));
+    let parameters = wide(OsStr::new(&administrator_parameters(script)));
 
     // SAFETY: an all-zero SHELLEXECUTEINFOW is valid (null pointers, no flags); the strings outlive the call.
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -309,6 +307,16 @@ fn run_as_administrator(script: &str) -> Result<ProcessHandle, Start> {
     }
     debug::problem(&format!("Administrator helper failed to start (error {error})"));
     Err(Start::Failed(format!("Windows error {error}")))
+}
+
+/// Windows' default Restricted policy stops Import-Module at the bundled module's Format.ps1xml.
+/// -EncodedCommand takes the script as base64 of UTF-16LE.
+fn administrator_parameters(script: &str) -> String {
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    format!(
+        "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -EncodedCommand {}",
+        BASE64.encode(utf16)
+    )
 }
 
 /// A null-terminated UTF-16 string, as Windows' API wants.
@@ -422,7 +430,7 @@ mod tests {
         }];
         let name = unique_name();
         let listener = Listener::new(&name).unwrap();
-        let script = helper_script(&allowed, &name).replace("Import-Module Microsoft.WinGet.Client", update);
+        let script = helper_script(&allowed, &name, None).replace("Import-Module Microsoft.WinGet.Client", update);
         let helper = thread::spawn(move || powershell::run(&script, &[]));
         let started = Instant::now();
         while !listener.is_connected().unwrap() && started.elapsed() < READY_TIMEOUT {
@@ -442,13 +450,40 @@ mod tests {
     }
 
     #[test]
+    fn the_administrator_helper_allows_the_bundled_module() {
+        let script = "Write-Output 'hi'";
+        let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(
+            administrator_parameters(script),
+            format!(
+                "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -EncodedCommand {}",
+                BASE64.encode(utf16)
+            )
+        );
+    }
+
+    #[test]
     fn the_script_carries_data_only_as_base64() {
         let allowed = [Allowed {
             id: "A.B",
             source: "winget",
         }];
-        let script = helper_script(&allowed, r"x';Remove-Item C:\");
+        let script = helper_script(&allowed, r"x';Remove-Item C:\", None);
         assert!(!script.contains("Remove-Item C:"));
         assert!(!script.contains("A.B"));
+    }
+
+    #[test]
+    fn the_script_points_powershell_at_the_bundled_modules() {
+        let allowed = [Allowed {
+            id: "A.B",
+            source: "winget",
+        }];
+        let modules = Path::new(r"C:\Program Files\WinOrchard\winget");
+        let script = helper_script(&allowed, "pipe", Some(modules));
+        assert!(script.contains("$modules=D '"));
+        assert!(script.contains("$env:PSModulePath=$modules+';'+$env:PSModulePath"));
+        assert!(!script.contains(r"C:\Program Files\WinOrchard\winget"));
+        assert!(script.contains(&BASE64.encode(modules.to_string_lossy().as_bytes())));
     }
 }
