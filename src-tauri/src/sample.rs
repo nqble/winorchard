@@ -8,8 +8,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use crate::topgrade::SystemResult;
+use crate::topgrade::log::Stream;
+use crate::topgrade::process::End;
 use crate::topgrade::steps::{CHECK_FAILED, NEEDS_TERMINAL, READY, TopgradeStep};
+use crate::topgrade::{NOT_OFFERED, SystemResult};
 use crate::uninstall::{Offer, UninstallFacts};
 use crate::winget::{Action, Outcome, Package};
 
@@ -18,10 +20,14 @@ const SAMPLE_ID_PREFIX: &str = "WinOrchard.Sample.";
 
 /// How long a pretend tool, update or install "runs": long enough to see the progress and to try "Stop after this step".
 pub const RUN_TIME: Duration = Duration::from_millis(1500);
+/// How often a pretend tool prints something while it runs.
+const TOOL_STEPS: u32 = 15;
+
+type Tool = (&'static str, Option<&'static str>, &'static str, &'static str);
 
 /// The made-up System tab tools: name, id, state and the command a preview shows. One of each state, so every look
 /// can be tried. The ids are Topgrade's own shape, but sample mode never starts Topgrade.
-const TOOLS: [(&str, Option<&str>, &str, &str); 6] = [
+const TOOLS: [Tool; 6] = [
     ("Scoop (sample)", Some("sample_scoop"), READY, "scoop update *"),
     (
         "npm (sample)",
@@ -50,6 +56,13 @@ pub struct Sample {
     mode: AtomicU8,
     /// What was last "done" to each sample app this session; the lists then show it as a real one would be.
     changed: Mutex<HashMap<String, Action>>,
+}
+
+fn ready_tool(id: &str) -> Result<&'static Tool, String> {
+    TOOLS
+        .iter()
+        .find(|(_, tool_id, status, _)| *tool_id == Some(id) && *status == READY)
+        .ok_or_else(|| NOT_OFFERED.into())
 }
 
 pub fn is_sample_id(id: &str) -> bool {
@@ -122,21 +135,43 @@ impl Sample {
         }
     }
 
-    /// Pretends to run one tool, or with `preview` shows the command a real run would use. Starts no program.
-    pub fn run_tool(&self, id: &str, preview: bool) -> Result<SystemResult, String> {
-        let tool = TOOLS
-            .iter()
-            .find(|(_, tool_id, status, _)| *tool_id == Some(id) && *status == READY);
-        let Some((_, _, _, command)) = tool else {
-            return Err("Refresh the System tab and select an available step.".into());
-        };
-        let success = preview || self.mode.load(Ordering::Relaxed) != ON_AND_FAILING;
-        let output = match (preview, success) {
-            (true, _) => (*command).to_owned(),
-            (false, true) => format!("Simulated run. Nothing was changed.\n{command}"),
-            (false, false) => format!("Simulated failure. Nothing was changed.\n{command}"),
-        };
-        Ok(SystemResult { success, output })
+    /// The command a preview shows. Starts no program.
+    pub fn preview_tool(&self, id: &str) -> Result<SystemResult, String> {
+        let (_, _, _, command) = ready_tool(id)?;
+        Ok(SystemResult {
+            success: true,
+            output: (*command).to_owned(),
+        })
+    }
+
+    /// The ready tools among `ids`, with their names.
+    pub fn chosen_tools(&self, ids: &[String]) -> Result<Vec<(String, String)>, String> {
+        ids.iter()
+            .map(|id| ready_tool(id).map(|(name, _, _, _)| (id.clone(), (*name).to_owned())))
+            .collect()
+    }
+
+    /// Pretends to run one tool, printing as a real one does. `write` and `beat`: see `topgrade::process::follow`.
+    pub fn run_tool(
+        &self,
+        id: &str,
+        mut write: impl FnMut(Stream, &[u8]),
+        mut beat: impl FnMut() -> bool,
+    ) -> Result<End, String> {
+        let (name, _, _, command) = ready_tool(id)?;
+        write(Stream::Output, format!("Updating {name}\n> {command}\n").as_bytes());
+        for step in 1..=TOOL_STEPS {
+            let percent = step * 100 / TOOL_STEPS;
+            write(Stream::Output, format!("\rDownloading {percent}%").as_bytes());
+            if beat() {
+                return Ok(End::Stopped);
+            }
+            std::thread::sleep(RUN_TIME / TOOL_STEPS);
+        }
+        let fails = self.mode.load(Ordering::Relaxed) == ON_AND_FAILING;
+        let last = if fails { "Simulated failure" } else { "Simulated run" };
+        write(Stream::Output, format!("\n{last}. Nothing was changed.\n").as_bytes());
+        Ok(if fails { End::Failed } else { End::Succeeded })
     }
 
     fn changed_apps(&self) -> std::sync::MutexGuard<'_, HashMap<String, Action>> {
@@ -222,6 +257,7 @@ fn app(name: &str, id: &str, version: &str, available: Option<&str>, source: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::topgrade::log::Log;
 
     #[test]
     fn search_returns_only_made_up_catalog_apps() {
@@ -263,25 +299,33 @@ mod tests {
         assert_eq!((version_of("Printer"), version_of("Editor")), (None, None));
     }
 
+    fn run(sample: &Sample, id: &str) -> (Result<End, String>, Vec<String>) {
+        let mut log = Log::default();
+        let end = sample.run_tool(id, |stream, bytes| log.write(stream, bytes), || false);
+        (end, log.whole().lines)
+    }
+
     #[test]
-    fn a_sample_tool_can_be_previewed_run_and_made_to_fail() {
+    fn a_sample_tool_can_be_previewed_run_stopped_and_made_to_fail() {
         let sample = Sample::default();
         sample.configure(true, false);
-        assert_eq!(sample.run_tool("sample_rustup", true).unwrap().output, "rustup update");
-        assert!(sample.run_tool("sample_rustup", false).unwrap().success);
-        sample.configure(true, true);
-        assert!(
-            sample.run_tool("sample_rustup", true).unwrap().success,
-            "a preview still works"
+        assert_eq!(sample.preview_tool("sample_rustup").unwrap().output, "rustup update");
+        let (end, lines) = run(&sample, "sample_rustup");
+        assert_eq!(end.unwrap(), End::Succeeded);
+        assert!(lines.contains(&"Downloading 100%".to_owned()), "{lines:?}");
+        assert_eq!(
+            sample.run_tool("sample_rustup", |_, _| {}, || true).unwrap(),
+            End::Stopped
         );
-        assert!(!sample.run_tool("sample_rustup", false).unwrap().success);
+        sample.configure(true, true);
+        assert_eq!(run(&sample, "sample_rustup").0.unwrap(), End::Failed);
     }
 
     #[test]
     fn only_ready_sample_tools_run() {
         let sample = Sample::default();
-        assert!(sample.run_tool("sample_containers", false).is_err());
-        assert!(sample.run_tool("scoop", false).is_err(), "a real tool's id is refused");
+        assert!(sample.chosen_tools(&["sample_containers".into()]).is_err());
+        assert!(run(&sample, "scoop").0.is_err(), "a real tool's id is refused");
     }
 
     #[test]

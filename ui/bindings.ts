@@ -145,15 +145,53 @@ async topgradeSteps() : Promise<Result<TopgradeStep[], string>> {
 }
 },
 /**
- * Runs one step the last check offered; with `preview`, only lists what it would run.
+ * The commands updating this tool would run.
  */
-async runTopgradeStep(id: string, preview: boolean) : Promise<Result<SystemResult, string>> {
+async previewTool(id: string) : Promise<Result<SystemResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("run_topgrade_step", { id, preview }) };
+    return { status: "ok", data: await TAURI_INVOKE("preview_tool", { id }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * Updates these tools one after another; only those the last check offered.
+ */
+async updateTools(ids: string[]) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("update_tools", { ids }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async toolRuns() : Promise<ToolRunsView> {
+    return await TAURI_INVOKE("tool_runs");
+},
+/**
+ * What a tool of this run, or of the last one, printed so far.
+ */
+async toolLog(id: string) : Promise<LogPart | null> {
+    return await TAURI_INVOKE("tool_log", { id });
+},
+/**
+ * Lets the running tool finish and drops the rest.
+ */
+async stopAfterTool() : Promise<void> {
+    await TAURI_INVOKE("stop_after_tool");
+},
+/**
+ * Ends a running tool at once; the ones after it still run.
+ */
+async endTool(id: string) : Promise<void> {
+    await TAURI_INVOKE("end_tool", { id });
+},
+/**
+ * Forgets a finished run.
+ */
+async clearToolRuns() : Promise<void> {
+    await TAURI_INVOKE("clear_tool_runs");
 },
 /**
  * Whether the app can be uninstalled here, and what to know before.
@@ -252,10 +290,14 @@ async quitApp() : Promise<void> {
 
 export const events = __makeEvents__<{
 queueChanged: QueueChanged,
-quitRequested: QuitRequested
+quitRequested: QuitRequested,
+toolPrinted: ToolPrinted,
+toolRunsChanged: ToolRunsChanged
 }>({
 queueChanged: "queue-changed",
-quitRequested: "quit-requested"
+quitRequested: "quit-requested",
+toolPrinted: "tool-printed",
+toolRunsChanged: "tool-runs-changed"
 })
 
 /** user-defined constants **/
@@ -290,6 +332,18 @@ export type ItemState = "waiting" | "running" | "done" |
  * Done, but Windows has to restart to finish it.
  */
 "restart" | "failed"
+/**
+ * Lines that replace everything from line number `from` on. Lines are counted from the start of the run.
+ */
+export type LogPart = { 
+/**
+ * One higher than the part before it, so the window notices when it missed one.
+ */
+revision: number; 
+/**
+ * The oldest line that is still kept.
+ */
+first: number; from: number; lines: string[] }
 /**
  * Whether the window offers to uninstall an app.
  */
@@ -356,11 +410,38 @@ adminDeclined: boolean }
  * Sent to the window when the user chose Quit during an update, so it can ask what to do.
  */
 export type QuitRequested = null
+export type RunState = "waiting" | "running" | "done" | "failed" | 
+/**
+ * The user ended it halfway.
+ */
+"stopped"
 /**
  * What an app may add.
  */
 export type Shortcuts = { desktop: boolean; startMenu: boolean }
 export type SystemResult = { success: boolean; output: string }
+/**
+ * New output of the running tool.
+ */
+export type ToolPrinted = { id: string; part: LogPart }
+export type ToolRun = { id: string; name: string; state: RunState }
+export type ToolRunsChanged = ToolRunsView
+/**
+ * The tools of this run, or of the last one until the next begins.
+ */
+export type ToolRunsView = { 
+/**
+ * Goes up with every change, so the window can tell which of two answers is newer.
+ */
+revision: number; 
+/**
+ * In the order they run.
+ */
+items: ToolRun[]; running: boolean; 
+/**
+ * The user asked to stop after the running tool.
+ */
+stopping: boolean }
 export type TopgradeStep = { name: string; 
 /**
  * Topgrade's id for `--only`; `None` when WinOrchard can't run the step on its own.

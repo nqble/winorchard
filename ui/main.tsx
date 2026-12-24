@@ -11,6 +11,7 @@ import { initDeveloperMode } from './settings/Developer';
 import { readPreferences } from './settings/preferences';
 import { disableBrowserFeatures } from './shell/noBrowser';
 import { logWindowErrors } from './shell/windowErrors';
+import { ToolRunsProvider } from './system/useToolRuns';
 import './styles/app.css';
 
 disableBrowserFeatures();
@@ -22,7 +23,9 @@ const onePrompt = () => readPreferences().elevateBatches;
 render(
   <QueryClientProvider client={queryClient}>
     <QueueProvider elevate={onePrompt}>
-      <App />
+      <ToolRunsProvider>
+        <App />
+      </ToolRunsProvider>
     </QueueProvider>
   </QueryClientProvider>,
   document.getElementById('root')!,

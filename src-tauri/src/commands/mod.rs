@@ -29,7 +29,13 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             app::write_problem_report,
             system::topgrade_available,
             system::topgrade_steps,
-            system::run_topgrade_step,
+            system::preview_tool,
+            system::update_tools,
+            system::tool_runs,
+            system::tool_log,
+            system::stop_after_tool,
+            system::end_tool,
+            system::clear_tool_runs,
             uninstall::uninstall_facts,
             uninstall::is_app_open,
             uninstall::open_windows_apps,
@@ -45,6 +51,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         ])
         .events(tauri_specta::collect_events![
             crate::queue::QueueChanged,
+            crate::topgrade::runs::ToolRunsChanged,
+            crate::topgrade::runs::ToolPrinted,
             crate::background::QuitRequested
         ])
 }
