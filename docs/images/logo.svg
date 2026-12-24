@@ -23,14 +23,13 @@
       <stop offset="1" stop-color="#0067C0"/>
     </linearGradient>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.22"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.22"/>
     </filter>
   </defs>
+  <g transform="translate(-4.2 5) scale(0.96)">
   <g filter="url(#shadow)">
     <!-- Trunk: tapers upward, flares into roots, and splits into branches under the canopy -->
-    <path d="M100 240 C108 226 113 206 113 180 C104 170 92 163 78 158 L82 149 C95 152 105 157 114 164
-             C114 150 116 138 119 126 L133 126 C132 140 132 152 134 162 C144 151 157 144 171 139 L175 148
-             C160 154 148 163 141 176 C141 202 145 224 156 240 Z" fill="url(#trunk)"/>
+    <path d="M90 240 C103 224 108 204 108 178 C100 170 92 165 82 161 L90 140 H168 L172 156 C158 161 150 168 146 178 C146 204 151 224 164 240 Z" fill="url(#trunk)"/>
     <!-- Canopy: a darker underside, then the lit leaves on top, for depth -->
     <g fill="url(#shade)">
       <circle cx="66" cy="128" r="36"/>
@@ -47,15 +46,15 @@
       <circle cx="114" cy="118" r="40"/>
     </g>
     <!-- Apples -->
-    <circle cx="70" cy="114" r="11" fill="url(#fruit)"/>
-    <circle cx="128" cy="70" r="11" fill="url(#fruit)"/>
-    <circle cx="186" cy="84" r="11" fill="url(#fruit)"/>
-    <circle cx="112" cy="128" r="10" fill="url(#fruit)"/>
-    <circle cx="164" cy="130" r="10" fill="url(#fruit)"/>
+    <circle cx="58" cy="106" r="15" fill="url(#fruit)"/>
+    <circle cx="140" cy="48" r="15" fill="url(#fruit)"/>
+    <circle cx="198" cy="88" r="15" fill="url(#fruit)"/>
+    <circle cx="112" cy="116" r="15" fill="url(#fruit)"/>
   </g>
   <!-- Update badge: WinUI's accent blue, with an upward arrow -->
   <g filter="url(#shadow)">
     <circle cx="202" cy="202" r="44" fill="url(#badge)" stroke="#ffffff" stroke-width="7"/>
     <path d="M202 176 L225 201 H211 V227 H193 V201 H179 Z" fill="#ffffff" stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/>
+  </g>
   </g>
 </svg>

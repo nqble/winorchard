@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use super::Package;
 use crate::{app_info, debug};
@@ -43,9 +44,15 @@ pub fn remember_updated(updates: &Path, installed: &Path, package: &Package) {
     save(installed, &all);
 }
 
+/// Written beside the file first and then put in its place: the window may read the list at any moment, and half a list
+/// reads as an empty one.
 pub fn save(file: &Path, packages: &[Package]) {
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _one_at_a_time = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
+    let new = file.with_extension("new");
     let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
-        .and_then(|_| fs::write(file, serde_json::to_string(packages).unwrap_or_default()));
+        .and_then(|_| fs::write(&new, serde_json::to_string(packages).unwrap_or_default()))
+        .and_then(|_| fs::rename(&new, file));
     if let Err(error) = written {
         debug::problem(&format!("Saving the updates cache failed: {error}"));
     }
@@ -62,6 +69,27 @@ pub fn load(file: &Path) -> Vec<Package> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_read_while_it_is_saved_is_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("installed-cache.json");
+        let app = Package {
+            name: "OBS Studio".into(),
+            id: "OBSProject.OBSStudio".into(),
+            version: "33.0.1".into(),
+            available: None,
+            source: "winget".into(),
+        };
+        let list = vec![app; 300];
+        save(&file, &list);
+        std::thread::scope(|scope| {
+            let saving = scope.spawn(|| (0..200).for_each(|_| save(&file, &list)));
+            while !saving.is_finished() {
+                assert_eq!(load(&file).len(), list.len());
+            }
+        });
+    }
 
     #[test]
     fn a_saved_list_comes_back_and_a_missing_one_is_empty() {

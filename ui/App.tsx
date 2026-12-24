@@ -28,6 +28,7 @@ import {
 import { QuitPrompt } from './shell/QuitPrompt';
 import { TabStrip, type Tab } from './shell/TabStrip';
 import { useBackground } from './shell/useBackground';
+import { toggled } from './system/stepLook';
 import { SystemDetail, SystemList, useSystem } from './system/System';
 import { TitleBar } from './shell/TitleBar';
 import { clickSelection, EMPTY_SELECTION, keepListed, type Modifiers, type Selection } from './updates/selection';
@@ -53,7 +54,9 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [preferences, setPreferences] = useState(readPreferences);
   setLanguage(preferences.language);
-  const system = useSystem(tab === 'system' && preferences.showSystemTab && !settingsOpen);
+  const system = useSystem(tab === 'system' && preferences.showSystemTab && !settingsOpen, preferences.toolsOff, (id) =>
+    setPreferences((current) => ({ ...current, toolsOff: toggled(current.toolsOff, id) })),
+  );
   const packages = useMemo(
     () => (updates.data ?? []).filter((pkg) => visibleUpdate(pkg, preferences)),
     [updates.data, preferences],

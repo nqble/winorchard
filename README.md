@@ -104,12 +104,8 @@ English and Simplified Chinese.
 2. **Open WinOrchard.** It lists the apps with updates.
 3. **Pick an app and press Update**, or press **Update all**.
 
-You need Windows 10 or 11 (x64) with winget, which Windows includes as **App Installer**. If WinOrchard can't list your
-apps, install winget's PowerShell module once:
-
-```powershell
-Install-Module Microsoft.WinGet.Client
-```
+You need Windows 10 or 11 (x64) with winget, which Windows includes as **App Installer**. WinOrchard ships the
+`Microsoft.WinGet.Client` PowerShell module it uses, so no PowerShell module has to be installed by hand.
 
 WinOrchard updates itself in one click. A preview version (0.1.0) doesn't: download the latest release once.
 

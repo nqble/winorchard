@@ -19,6 +19,8 @@ export type Preferences = {
   developerMode: boolean;
   skipped: Record<string, string>;
   selfUpdating: string[];
+  /** Topgrade's ids of the tools switched off on the System tab. */
+  toolsOff: string[];
 };
 
 const STORAGE_KEY = 'winorchard.preferences.v1';
@@ -36,6 +38,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   developerMode: false,
   skipped: {},
   selfUpdating: [],
+  toolsOff: [],
 };
 
 export function packageKey(pkg: Pick<Package, 'source' | 'id'>): string {
@@ -70,6 +73,7 @@ export function readPreferences(): Preferences {
       developerMode: stored.developerMode === true,
       skipped: stored.skipped && typeof stored.skipped === 'object' ? stored.skipped : {},
       selfUpdating: Array.isArray(stored.selfUpdating) ? stored.selfUpdating : [],
+      toolsOff: Array.isArray(stored.toolsOff) ? stored.toolsOff : [],
     };
   } catch {
     return DEFAULT_PREFERENCES;
