@@ -19,11 +19,11 @@ static FOUND: Mutex<Option<IconCache>> = Mutex::new(None);
 
 /// `names` maps winget id to app name (the name finds the app in Windows). Apps without an icon are left out.
 pub fn find(names: &BTreeMap<String, String>) -> Result<Icons, String> {
-    let missing = with_found(|found| without_icon(names, found));
-    if !missing.is_empty() {
-        let new = look_up(&missing)?;
+    let unknown = with_found(|found| not_known(names, found));
+    if !unknown.is_empty() {
+        let new = look_up(&unknown)?;
         debug::log(&format!("App icons: {} resolved", new.len()));
-        with_found(|found| remember(found, new));
+        with_found(|found| remember(found, &unknown, new));
     }
     Ok(with_found(|found| only(names, found)))
 }
@@ -47,11 +47,11 @@ fn look_up(names: &BTreeMap<String, String>) -> Result<Icons, String> {
     by_lowercase_id(&json)
 }
 
-fn remember(found: &mut IconCache, new: Icons) {
-    if new.is_empty() {
-        return;
-    }
+fn remember(found: &mut IconCache, asked: &BTreeMap<String, String>, new: Icons) {
     let now = since_1970();
+    for id in asked.keys().filter(|id| !new.contains_key(&id.to_lowercase())) {
+        found.add_missing(id, now);
+    }
     for (id, png) in new {
         found.add(&id, png, now);
     }
@@ -67,10 +67,10 @@ fn since_1970() -> Duration {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
 }
 
-fn without_icon(names: &BTreeMap<String, String>, found: &IconCache) -> BTreeMap<String, String> {
+fn not_known(names: &BTreeMap<String, String>, found: &IconCache) -> BTreeMap<String, String> {
     names
         .iter()
-        .filter(|(id, _)| found.get(id).is_none())
+        .filter(|(id, _)| !found.is_known(id))
         .map(|(id, name)| (id.clone(), name.clone()))
         .collect()
 }
@@ -114,7 +114,7 @@ mod tests {
         known.add("7zip.7zip", "AAA".into(), Duration::ZERO);
         known.add("Other.App", "BBB".into(), Duration::ZERO);
         let wanted = names(&["7zip.7zip", "Zoom.Zoom"]);
-        assert_eq!(without_icon(&wanted, &known), names(&["Zoom.Zoom"]));
+        assert_eq!(not_known(&wanted, &known), names(&["Zoom.Zoom"]));
         assert_eq!(only(&wanted, &known).len(), 1);
     }
 
