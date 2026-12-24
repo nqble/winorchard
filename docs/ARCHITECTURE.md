@@ -50,6 +50,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `sample.rs`              | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                   |
 | `topgrade/mod.rs`        | The System tab's work: find Topgrade, dry-run it, preview or run only the steps it offered.                           |
 | `topgrade/steps.rs`      | Reads Topgrade's help and dry-run summary into steps and their state.                                                 |
+| `topgrade/words.rs`      | Topgrade's words for OK, failed and skipped in each language it prints in.                                            |
 | `commands/app.rs`        | Opens the data folder, logs the window's problems, writes the problem report.                                         |
 | `commands/icons.rs`      | App icons for the lists, on a worker thread.                                                                          |
 | `commands/developer.rs`  | Settings > Developer (shown by "Developer mode"): sample mode, the log, caches, the admin prompt.                     |

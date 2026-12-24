@@ -98,10 +98,10 @@ const TOPGRADE: Package = {
   available: null,
 };
 
-export function useSystem(active: boolean) {
+/** `toolsOff` are the tools switched off here; they stay off after the window closed (`settings/preferences.ts`). */
+export function useSystem(active: boolean, toolsOff: string[], toggle: (id: string) => void) {
   const availability = useTopgradeAvailable(active);
   const steps = useTopgradeSteps(active && availability.data === true);
-  const [disabled, setDisabled] = useState<string[]>([]);
   const [selected, setSelected] = useState<TopgradeStep | null>(null);
   const [confirm, setConfirm] = useState<string[]>([]);
   const stop = useRef(false);
@@ -114,14 +114,10 @@ export function useSystem(active: boolean) {
   const install = findItem(queue, TOPGRADE);
 
   const rows = steps.data ?? [];
-  // Only ready steps can be included; the user switches them off one by one (`disabled`).
+  // Only ready steps can be included; the user switches them off one by one.
   const checked = rows.flatMap((step) =>
-    step.id && isReady(step.status) && !disabled.includes(step.id) ? [step.id] : [],
+    step.id && isReady(step.status) && !toolsOff.includes(step.id) ? [step.id] : [],
   );
-
-  function toggle(id: string) {
-    setDisabled((previous) => (previous.includes(id) ? previous.filter((key) => key !== id) : [...previous, id]));
-  }
 
   function refresh() {
     setSelected(null);
