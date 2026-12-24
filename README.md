@@ -9,14 +9,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nqble/winorchard/releases"><img src="https://img.shields.io/github/v/release/nqble/winorchard?include_prereleases&style=flat-square" alt="Latest release"></a>
+  <a href="https://github.com/nqble/winorchard/releases"><img src="https://img.shields.io/github/v/release/nqble/winorchard?style=flat-square" alt="Latest release"></a>
   <a href="https://github.com/nqble/winorchard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/nqble/winorchard/ci.yml?branch=main&label=checks&style=flat-square" alt="Checks on the main branch"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue?style=flat-square" alt="Windows 10 and 11">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/nqble/winorchard?style=flat-square" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/nqble/winorchard/releases"><b>Download</b></a> ·
+  <a href="https://github.com/nqble/winorchard/releases/latest"><b>Download</b></a> ·
   <a href="docs/CHANGELOG.md">What's new</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#contributing">Contribute</a>
@@ -99,9 +99,7 @@ English and Simplified Chinese.
 
 ## Get started
 
-WinOrchard is in early preview.
-
-1. **Download** the installer from [Releases](https://github.com/nqble/winorchard/releases) and run it. It isn't
+1. **Download** the installer from the [latest release](https://github.com/nqble/winorchard/releases/latest) and run it. It isn't
    code-signed yet: if SmartScreen warns, click **More info → Run anyway**.
 2. **Open WinOrchard.** It lists the apps with updates.
 3. **Pick an app and press Update**, or press **Update all**.
@@ -109,7 +107,7 @@ WinOrchard is in early preview.
 You need Windows 10 or 11 (x64) with winget, which Windows includes as **App Installer**. WinOrchard ships the
 `Microsoft.WinGet.Client` PowerShell module it uses, so no PowerShell module has to be installed by hand.
 
-Preview versions don't update themselves: download new ones from Releases. Released versions update in one click.
+WinOrchard updates itself in one click. A preview version (0.1.0) doesn't: download the latest release once.
 
 **Is it safe?** It's open source, and official downloads come only from the Releases page.
 
