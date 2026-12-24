@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+# Microsoft's module files keep their original bytes so their signatures stay valid.
+src-tauri/resources/winget/** -text
 *.png binary
 *.ico binary
 *.icns binary

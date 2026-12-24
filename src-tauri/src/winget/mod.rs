@@ -13,9 +13,12 @@ use specta::Type;
 
 use crate::{debug, powershell, uninstall};
 
-/// Every script starts like this: stop on the first error, print UTF-8, load winget's module.
+/// Every script starts like this: stop on the first error, print UTF-8, load winget's module. `powershell.rs`
+/// passes the folder of the bundled module in `WINORCHARD_PSMODULES`; moving it to the front of `PSModulePath`
+/// here (rather than before PowerShell starts) wins over the profile folders PowerShell 7 adds at startup.
 pub const PRELUDE: &str = "$ErrorActionPreference='Stop';\
     [Console]::OutputEncoding=[Text.Encoding]::UTF8;\
+    if($env:WINORCHARD_PSMODULES){$env:PSModulePath=$env:WINORCHARD_PSMODULES+';'+$env:PSModulePath};\
     Import-Module Microsoft.WinGet.Client;";
 
 /// Asking an app whether it has an update is the slow part. winget knows no newer version of an app without a source
@@ -339,5 +342,12 @@ mod tests {
     fn a_successful_update_keeps_the_restart_flag() {
         let outcome = parse_outcome(r#"{"Status":"Ok","Reboot":true,"Code":"","Detail":""}"#).unwrap();
         assert!(outcome.success && outcome.restart_needed);
+    }
+
+    #[test]
+    fn the_bundled_module_goes_first_before_importing_winget() {
+        let bundled = PRELUDE.find("WINORCHARD_PSMODULES").unwrap();
+        let imported = PRELUDE.find("Import-Module Microsoft.WinGet.Client").unwrap();
+        assert!(bundled < imported);
     }
 }

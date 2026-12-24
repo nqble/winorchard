@@ -28,7 +28,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `app_info.rs`            | The app's name, version and data folder (`%LOCALAPPDATA%\WinOrchard`).                                                              |
 | `debug.rs`               | The log (`<data folder>\logs\app.log`): what ran, how long it took, how it ended, and where it crashed.                             |
 | `problem_report.rs`      | The text of "Report a problem": versions and the log's newest problems, with names hidden.                                          |
-| `powershell.rs`          | Runs a PowerShell script with no console window; user input goes in environment variables.                                          |
+| `powershell.rs`          | Runs a PowerShell script with no console window; hands it the bundled winget module; user input in environment variables.           |
 | `commands/mod.rs`        | The list of commands the window may call.                                                                                           |
 | `commands/packages.rs`   | Updates, search, update and install, each on a worker thread.                                                                       |
 | `winget/mod.rs`          | The winget scripts and their parsing: `list_updates`, `search`, `run_action`.                                                       |
@@ -79,6 +79,10 @@ The window loads only its own files: the content policy in `tauri.conf.json` all
 except to Rust and GitHub's release notes. A new outside address has to be added there.
 
 WinOrchard is installed for one account, so this can't protect against a program that already runs as that account.
+
+`resources/winget/` holds the x64 `Microsoft.WinGet.Client` PowerShell module shipped with the app. Tauri copies it
+next to the executable as `winget/`; `powershell.rs` hands that folder to the scripts (including the administrator
+helper in `elevated.rs`), which put it at the front of `PSModulePath` before importing the module.
 
 ## Window: `ui/`
 
