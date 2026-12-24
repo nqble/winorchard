@@ -23,6 +23,8 @@ mod single_instance;
 mod topgrade;
 mod winget;
 
+use tauri::Manager;
+
 fn main() {
     let Some(instance) = single_instance::claim() else {
         return;
@@ -50,6 +52,9 @@ fn main() {
         .on_window_event(background::on_window_event)
         .invoke_handler(commands.invoke_handler())
         .setup(move |app| {
+            if let Ok(resources) = app.path().resource_dir() {
+                powershell::use_bundled_modules(resources.join("winget"));
+            }
             if app.config().plugins.0.contains_key("updater") {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }

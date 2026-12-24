@@ -1,11 +1,14 @@
 //! Runs a PowerShell script without a console window and returns what it printed.
 //! winget is reached through its PowerShell module (see winget/), which returns structured objects.
+//! The copy of that module shipped in `resources/winget/` is passed to the scripts as `WINORCHARD_PSMODULES`, so
+//! they load it without the user installing `Microsoft.WinGet.Client` by hand.
 //! Values a person typed are passed as environment variables, never pasted into the script text.
 
-use std::path::PathBuf;
 #[cfg(windows)]
-use std::path::{Component, Path};
+use std::path::Component;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -13,6 +16,38 @@ use std::os::windows::process::CommandExt;
 /// Windows: start the process without opening a console window.
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// The resource folder holding the PowerShell modules shipped with WinOrchard (see `bundle.resources`).
+static BUNDLED_MODULE_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Remembers the bundled modules folder found in the app's resource directory. Does nothing when the folder is
+/// missing (tests and bare `cargo run` builds have no bundled resources).
+pub fn use_bundled_modules(root: PathBuf) {
+    let root = plain_path(root);
+    if root.join("Microsoft.WinGet.Client").is_dir() {
+        let _ = BUNDLED_MODULE_ROOT.set(root);
+    }
+}
+
+/// The bundled modules folder, when the app found one at startup.
+pub fn bundled_modules() -> Option<&'static Path> {
+    BUNDLED_MODULE_ROOT.get().map(|root| root.as_path())
+}
+
+/// Strips Windows' `\\?\` prefix from a canonical path. PowerShell 7 skips such an entry on `PSModulePath` and
+/// Windows PowerShell 5.1 fails to load the module from it; Tauri's `resource_dir()` returns paths in that form.
+fn plain_path(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
+}
 
 /// PowerShell 7 (`pwsh.exe`) when it's installed, Windows PowerShell otherwise.
 pub fn executable() -> PathBuf {
@@ -59,11 +94,14 @@ fn is_inside(path: &Path, folder: &Path) -> bool {
 /// Runs `script` and returns its standard output. A non-zero exit becomes an error carrying PowerShell's message.
 pub fn run(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
     let mut command = Command::new(executable());
-    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    command.args(arguments(script));
     // PowerShell 7 colors its errors even when no terminal shows them.
     command.env("NO_COLOR", "1");
     for (key, value) in env {
         command.env(key, value);
+    }
+    if let Some(root) = bundled_modules() {
+        command.env("WINORCHARD_PSMODULES", root);
     }
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
@@ -79,6 +117,18 @@ pub fn run(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
         return Err(format!("PowerShell exited with {}", output.status));
     }
     Err(message)
+}
+
+/// Windows' default Restricted policy stops `Import-Module` at the bundled module's Format.ps1xml.
+fn arguments(script: &str) -> [&str; 6] {
+    [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-Command",
+        script,
+    ]
 }
 
 #[cfg(all(test, windows))]
@@ -111,11 +161,42 @@ mod tests {
         assert!(!is_inside(&inside.join("missing.exe"), &inside));
     }
 
+    #[test]
+    fn scripts_run_with_remote_signed_policy() {
+        assert_eq!(
+            arguments("Get-Date"),
+            [
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "RemoteSigned",
+                "-Command",
+                "Get-Date"
+            ]
+        );
+    }
+
     /// The window shows this text. A shell that sets NO_COLOR itself hides the fault.
     #[test]
     fn an_error_is_plain_text() {
         let error = run("$ErrorActionPreference='Stop';Import-Module Does.Not.Exist", &[]).unwrap_err();
         assert!(error.contains("Does.Not.Exist"));
         assert!(!error.contains('\u{1b}'), "{error:?}");
+    }
+
+    #[test]
+    fn a_verbatim_resource_path_is_made_plain_before_use() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("winget");
+        std::fs::create_dir_all(root.join("some-other-module")).unwrap();
+        use_bundled_modules(root.clone());
+        assert_eq!(bundled_modules(), None);
+        std::fs::create_dir_all(root.join("Microsoft.WinGet.Client")).unwrap();
+        let verbatim = std::fs::canonicalize(&root).unwrap();
+        assert!(verbatim.to_string_lossy().starts_with(r"\\?\"), "{verbatim:?}");
+        use_bundled_modules(verbatim);
+        let stored = bundled_modules().unwrap();
+        assert_eq!(stored, plain_path(std::fs::canonicalize(&root).unwrap()));
+        assert!(!stored.to_string_lossy().starts_with(r"\\?\"));
     }
 }
