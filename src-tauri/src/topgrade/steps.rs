@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use specta::Type;
 
+use super::words::{self, Verdict};
+
 /// Steps WinOrchard never runs: Topgrade updating itself, the user's own commands, Windows Update (WinOrchard doesn't
 /// change Windows) and winget (the Updates tab does that, with the user choosing each app).
 pub const NEVER_RUN: [&str; 4] = ["self_update", "custom_commands", "system", "winget"];
@@ -33,9 +35,14 @@ pub fn known_ids(help: &str) -> BTreeSet<&str> {
         .unwrap_or_default()
 }
 
+/// Whether Topgrade got as far as its summary, which with `--show-skipped` names every step.
+pub fn has_summary(report: &str) -> bool {
+    words::summary(report).is_some_and(|summary| summary.lines().any(|line| split_line(line).is_some()))
+}
+
 /// The steps in a dry run's summary that WinOrchard can show: found (OK), failing, or needing a terminal.
 pub fn from_summary(report: &str, known: &BTreeSet<&str>) -> Vec<TopgradeStep> {
-    let Some((_, summary)) = report.rsplit_once("- Summary") else {
+    let Some(summary) = words::summary(report) else {
         return Vec::new();
     };
     let mut seen = BTreeSet::new();
@@ -52,12 +59,19 @@ pub fn from_summary(report: &str, known: &BTreeSet<&str>) -> Vec<TopgradeStep> {
     steps
 }
 
-/// One summary line, like `npm: OK` or `Visual Studio Code extensions: SKIPPED: dumb terminal`.
-fn from_summary_line(line: &str, known: &BTreeSet<&str>) -> Option<TopgradeStep> {
+/// One summary line, like `npm: OK` or `Visual Studio Code extensions: SKIPPED: dumb terminal`, as name, verdict
+/// and reason.
+fn split_line(line: &str) -> Option<(&str, Verdict, &str)> {
     let (name, result) = line.trim().split_once(": ")?;
-    let (state, reason) = result.split_once(": ").unwrap_or((result, ""));
-    let needs_terminal = state == "SKIPPED" && reason.to_ascii_lowercase().contains("terminal");
-    if !matches!(state, "OK" | "FAILED") && !needs_terminal {
+    let (word, reason) = result.split_once(": ").unwrap_or((result, ""));
+    Some((name, words::verdict(word)?, reason))
+}
+
+/// `None` for a tool that isn't on this PC, or a line that isn't about a step.
+fn from_summary_line(line: &str, known: &BTreeSet<&str>) -> Option<TopgradeStep> {
+    let (name, verdict, reason) = split_line(line)?;
+    let needs_terminal = verdict == Verdict::Skipped && words::mentions_terminal(reason);
+    if verdict == Verdict::Skipped && !needs_terminal {
         return None;
     }
     let id = if needs_terminal { None } else { step_id(name, known) };
@@ -65,7 +79,7 @@ fn from_summary_line(line: &str, known: &BTreeSet<&str>) -> Option<TopgradeStep>
         NEEDS_TERMINAL
     } else if id.is_none() {
         UNAVAILABLE
-    } else if state == "FAILED" {
+    } else if verdict == Verdict::Failed {
         CHECK_FAILED
     } else {
         READY
@@ -77,32 +91,64 @@ fn from_summary_line(line: &str, known: &BTreeSet<&str>) -> Option<TopgradeStep>
     })
 }
 
-/// Topgrade's id for a step's display name: a few names differ from their id; the rest are the name in snake case.
+/// Display names that say something else than their step's id.
+const OTHER_NAMES: [(&str, &str); 17] = [
+    ("Update WSL", "wsl_update"),
+    ("Windows Update", "system"),
+    ("npm", "node"),
+    (".NET", "dotnet"),
+    ("Gems", "gem"),
+    ("Git Repositories", "git_repos"),
+    ("PowerShell Modules Update", "powershell"),
+    ("Visual Studio Code extensions", "vscode"),
+    ("Visual Studio Code Insiders extensions", "vscode_insiders"),
+    ("go-global-update", "go"),
+    ("gup", "go"),
+    ("apm", "atom"),
+    ("ClamAV Databases", "clam_av_db"),
+    ("Neovim", "vim"),
+    ("The Ultimate vimrc", "vim"),
+    ("voom", "vim"),
+    ("Vite+", "vite_plus"),
+];
+
+/// What some names add to their step's id: "JetBrains Rider Plugins" is `jetbrains_rider`.
+const ADDED_WORDS: [&str; 5] = ["plugins", "extensions", "packages", "boxes", "sync"];
+
+/// Topgrade's id for a step's display name. The summary only has the name; most are the id in other words.
 fn step_id(name: &str, known: &BTreeSet<&str>) -> Option<String> {
-    let id = match name {
-        "Update WSL" => "wsl_update".to_owned(),
-        "Windows Update" => "system".to_owned(),
-        "npm" => "node".to_owned(),
-        ".NET" => "dotnet".to_owned(),
-        "Gems" => "gem".to_owned(),
-        "RubyGems" => "ruby_gems".to_owned(),
-        "Git Repositories" => "git_repos".to_owned(),
-        "PowerShell Modules Update" => "powershell".to_owned(),
-        "Visual Studio Code extensions" => "vscode".to_owned(),
-        "go-global-update" | "gup" => "go".to_owned(),
-        _ => snake_case(name),
-    };
-    let runnable = known.contains(id.as_str()) && !NEVER_RUN.contains(&id.as_str());
-    runnable.then_some(id)
+    let id = other_name(name)
+        .or_else(|| same_letters(name, known))
+        .or_else(|| same_letters(without_added_word(name)?, known))?;
+    let runnable = known.contains(id) && !NEVER_RUN.contains(&id);
+    runnable.then(|| id.to_owned())
 }
 
-fn snake_case(name: &str) -> String {
-    let lower = name.to_ascii_lowercase();
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect();
-    words.join("_")
+fn other_name(name: &str) -> Option<&'static str> {
+    // JetBrains' own name for IDEA is longer than Topgrade's id.
+    if name.starts_with("JetBrains IntelliJ IDEA") {
+        return Some("jetbrains_idea");
+    }
+    OTHER_NAMES.iter().find(|(other, _)| *other == name).map(|(_, id)| *id)
+}
+
+/// The known id with the same letters and digits, whatever stands between them.
+fn same_letters<'a>(name: &str, known: &BTreeSet<&'a str>) -> Option<&'a str> {
+    known.iter().copied().find(|id| letters(id) == letters(name))
+}
+
+fn letters(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|letter| letter.to_ascii_lowercase())
+        .collect()
+}
+
+fn without_added_word(name: &str) -> Option<&str> {
+    let (rest, last) = name.rsplit_once(' ')?;
+    ADDED_WORDS
+        .contains(&last.to_ascii_lowercase().as_str())
+        .then_some(rest)
 }
 
 #[cfg(test)]
@@ -115,7 +161,7 @@ mod tests {
     fn maps_only_installed_and_supported_steps() {
         let known = known_ids(HELP);
         let steps = from_summary(
-            "Other output\n- Summary\nnpm: OK\nWindows Update: OK\nRustup: FAILED\n\
+            "Other output\n―― 12:00:00 - Summary ――\nnpm: OK\nWindows Update: OK\nRustup: FAILED\n\
              Visual Studio Code extensions: SKIPPED: dumb terminal\nOther: SKIPPED: missing",
             &known,
         );
@@ -140,12 +186,75 @@ mod tests {
     #[test]
     fn a_step_listed_twice_is_shown_once_and_no_summary_means_no_steps() {
         let known = known_ids(HELP);
-        assert_eq!(from_summary("- Summary\nnpm: OK\nnpm: OK", &known).len(), 1);
+        assert_eq!(
+            from_summary("―― 12:00:00 - Summary ――\nnpm: OK\nnpm: OK", &known).len(),
+            1
+        );
         assert!(from_summary("npm: OK", &known).is_empty());
     }
 
     #[test]
     fn help_without_a_step_list_knows_no_steps() {
         assert!(known_ids("Usage: topgrade [OPTIONS]").is_empty());
+    }
+
+    /// A German report, and a Chinese one, say the same as an English one.
+    #[test]
+    fn the_summary_is_read_in_other_languages() {
+        let known = known_ids(HELP);
+        let states = |report: &str| -> Vec<String> {
+            assert!(has_summary(report));
+            from_summary(report, &known)
+                .into_iter()
+                .map(|step| step.status)
+                .collect()
+        };
+        let expected = [READY, CHECK_FAILED, NEEDS_TERMINAL];
+        let german = "―― 12:00:00 - Zusammenfassung ――\nnpm: OK\nrustup: FEHLGESCHLAGEN\nPowerShell Modules Update: \
+                      ÜBERSPRUNGEN: PowerShell kann in einem eingeschränkten Terminal nicht erkannt werden\n\
+                      gup: ÜBERSPRUNGEN: nicht gefunden";
+        assert_eq!(states(german), expected);
+        let chinese = "―― 12:00:00 - 结果 ――\nnpm: 成功\nrustup: 失败\nPowerShell Modules Update: 跳过: \
+                       无法在简易终端中检测 PowerShell\ngup: 跳过: x";
+        assert_eq!(states(chinese), expected);
+    }
+
+    #[test]
+    fn output_without_a_result_is_no_summary() {
+        assert!(!has_summary("error: unexpected argument"));
+        assert!(!has_summary("―― 12:00:00 - Scoop ――\nDry running: scoop update"));
+    }
+
+    /// Topgrade 18's names that aren't simply the id with spaces; each was shown as "Unavailable" once.
+    #[test]
+    fn names_with_more_or_other_words_find_their_step() {
+        let pairs = [
+            ("Android Studio Plugins", "android_studio"),
+            ("Antigravity extensions", "antigravity"),
+            ("Antigravity IDE extensions", "antigravity_ide"),
+            ("apm", "atom"),
+            ("ClamAV Databases", "clam_av_db"),
+            ("Cursor extensions", "cursor"),
+            ("falconf sync", "falconf"),
+            ("HelixDB", "helix_db"),
+            ("JetBrains Aqua Plugins", "jetbrains_aqua"),
+            ("JetBrains CLion", "jetbrains_clion"),
+            ("JetBrains IntelliJ IDEA Plugins", "jetbrains_idea"),
+            ("JetBrains PyCharm Plugins", "jetbrains_pycharm"),
+            ("LucidLink", "lucid_link"),
+            ("Vagrant boxes", "vagrant"),
+            ("Neovim", "vim"),
+            ("Vite+", "vite_plus"),
+            ("Visual Studio Code Insiders extensions", "vscode_insiders"),
+            ("VSCodium extensions", "vscodium"),
+            ("VSCodium Insiders extensions", "vscodium_insiders"),
+            ("Windsurf extensions", "windsurf"),
+            ("Yazi packages", "yazi"),
+            ("Claude Code Plugins", "claude_code_plugins"),
+        ];
+        let known: BTreeSet<&str> = pairs.iter().map(|(_, id)| *id).chain(["claude_code"]).collect();
+        for (name, id) in pairs {
+            assert_eq!(step_id(name, &known).as_deref(), Some(id), "{name}");
+        }
     }
 }

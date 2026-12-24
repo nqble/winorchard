@@ -27,3 +27,8 @@ export function stepIcon(name: string): GlyphName {
 export function isReady(status: string): boolean {
   return status === READY;
 }
+
+/** The switched off tools after one switch was pressed. */
+export function toggled(toolsOff: string[], id: string): string[] {
+  return toolsOff.includes(id) ? toolsOff.filter((other) => other !== id) : [...toolsOff, id];
+}
