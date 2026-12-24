@@ -65,7 +65,6 @@ const TEXT = {
 };
 
 type Actions = {
-  busy: boolean;
   icon?: string;
   onSkip: (pkg: Package) => void;
   onSelfUpdating: (pkg: Package) => void;
@@ -79,7 +78,7 @@ export function UpdateDetail({ pkg, ...actions }: { pkg: Package | null } & Acti
 }
 
 /** Keyed by app id, so the result of one app's update doesn't show on the next app. */
-function Detail({ pkg, icon, busy, onSkip, onSelfUpdating }: { pkg: Package } & Actions) {
+function Detail({ pkg, icon, onSkip, onSelfUpdating }: { pkg: Package } & Actions) {
   const { queue } = useQueue();
   const pending = isPending(findItem(queue, pkg));
   const details = usePackageDetails(pkg);
@@ -95,7 +94,7 @@ function Detail({ pkg, icon, busy, onSkip, onSelfUpdating }: { pkg: Package } & 
         <dd class="font-semibold">{pkg.available}</dd>
       </dl>
 
-      <QueueAction pkg={pkg} action="update" text={TEXT.update} busy={busy}>
+      <QueueAction pkg={pkg} action="update" text={TEXT.update}>
         <Button disabled={pending || !pkg.available} onClick={() => onSkip(pkg)}>
           {TEXT.skip}
         </Button>

@@ -156,42 +156,16 @@ async previewTool(id: string) : Promise<Result<SystemResult, string>> {
 }
 },
 /**
- * Updates these tools one after another; only those the last check offered.
- */
-async updateTools(ids: string[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("update_tools", { ids }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async toolRuns() : Promise<ToolRunsView> {
-    return await TAURI_INVOKE("tool_runs");
-},
-/**
- * What a tool of this run, or of the last one, printed so far.
+ * What a tool printed in its last update, or so far; `None` when it had none since WinOrchard started.
  */
 async toolLog(id: string) : Promise<LogPart | null> {
     return await TAURI_INVOKE("tool_log", { id });
 },
 /**
- * Lets the running tool finish and drops the rest.
- */
-async stopAfterTool() : Promise<void> {
-    await TAURI_INVOKE("stop_after_tool");
-},
-/**
- * Ends a running tool at once; the ones after it still run.
+ * Ends a running tool at once; the queue carries on with what is after it.
  */
 async endTool(id: string) : Promise<void> {
     await TAURI_INVOKE("end_tool", { id });
-},
-/**
- * Forgets a finished run.
- */
-async clearToolRuns() : Promise<void> {
-    await TAURI_INVOKE("clear_tool_runs");
 },
 /**
  * Whether the app can be uninstalled here, and what to know before.
@@ -291,13 +265,11 @@ async quitApp() : Promise<void> {
 export const events = __makeEvents__<{
 queueChanged: QueueChanged,
 quitRequested: QuitRequested,
-toolPrinted: ToolPrinted,
-toolRunsChanged: ToolRunsChanged
+toolPrinted: ToolPrinted
 }>({
 queueChanged: "queue-changed",
 quitRequested: "quit-requested",
-toolPrinted: "tool-printed",
-toolRunsChanged: "tool-runs-changed"
+toolPrinted: "tool-printed"
 })
 
 /** user-defined constants **/
@@ -369,7 +341,7 @@ version: string;
  */
 available: string | null; 
 /**
- * "winget" or "msstore".
+ * "winget" or "msstore"; "topgrade" for a command-line tool in the queue.
  */
 source: string }
 export type PendingApp = { id: string; name: string }
@@ -410,11 +382,6 @@ adminDeclined: boolean }
  * Sent to the window when the user chose Quit during an update, so it can ask what to do.
  */
 export type QuitRequested = null
-export type RunState = "waiting" | "running" | "done" | "failed" | 
-/**
- * The user ended it halfway.
- */
-"stopped"
 /**
  * What an app may add.
  */
@@ -424,24 +391,6 @@ export type SystemResult = { success: boolean; output: string }
  * New output of the running tool.
  */
 export type ToolPrinted = { id: string; part: LogPart }
-export type ToolRun = { id: string; name: string; state: RunState }
-export type ToolRunsChanged = ToolRunsView
-/**
- * The tools of this run, or of the last one until the next begins.
- */
-export type ToolRunsView = { 
-/**
- * Goes up with every change, so the window can tell which of two answers is newer.
- */
-revision: number; 
-/**
- * In the order they run.
- */
-items: ToolRun[]; running: boolean; 
-/**
- * The user asked to stop after the running tool.
- */
-stopping: boolean }
 export type TopgradeStep = { name: string; 
 /**
  * Topgrade's id for `--only`; `None` when WinOrchard can't run the step on its own.

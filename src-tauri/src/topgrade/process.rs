@@ -1,5 +1,5 @@
 //! Runs one program, hands over what it prints while it runs, and can end it with everything it started. Used for the
-//! tools of the System tab (`mod.rs`); `log.rs` turns the output into lines.
+//! tools of the Tools tab (`mod.rs`); `log.rs` turns the output into lines.
 
 use std::io::Read;
 use std::os::windows::io::AsRawHandle;

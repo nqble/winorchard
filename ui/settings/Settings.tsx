@@ -1,5 +1,5 @@
 /**
- * The Settings page: WinOrchard itself first (ProjectCard.tsx), then the app, updating other apps, the System tab, and
+ * The Settings page: WinOrchard itself first (ProjectCard.tsx), then the app, updating other apps, the Tools tab, and
  * what few people need last.
  */
 import { t } from '../i18n/language';
@@ -45,7 +45,7 @@ const TEXT = {
     return t('Show apps with an unknown version');
   },
   get system() {
-    return t('Show the System tab');
+    return t('Show the Tools tab');
   },
   get autoUpdate() {
     return t('Look for new versions of WinOrchard');
@@ -253,7 +253,7 @@ export function Settings({ preferences, onChange, onClose, onShowNotes, appUpdat
               change={() => toggle('askShortcuts')}
             />
           </Card>
-          <Heading>{t('System tools')}</Heading>
+          <Heading>{t('Tools')}</Heading>
           <Card title={TEXT.system} description={topgradeDescription(topgrade.data)}>
             <Switch label={TEXT.system} checked={preferences.showSystemTab} change={() => toggle('showSystemTab')} />
           </Card>
@@ -299,5 +299,5 @@ function packageLabel(key: string): string {
 function topgradeDescription(installed: boolean | undefined): string {
   const about = t('Updates tools such as Scoop, npm, pip, Rust and WSL through Topgrade.');
   if (installed !== false) return about;
-  return `${about} ${t('Install it from the System tab.')}`;
+  return `${about} ${t('Install it from the Tools tab.')}`;
 }

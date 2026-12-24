@@ -5,6 +5,7 @@
 import type { Package, QueueItem, QueueView } from '../bindings';
 import type { GlyphName } from '../components/Glyph';
 import { t } from '../i18n/language.ts';
+import { isTool } from '../tools/tools.ts';
 import { ACTION_TEXTS } from './actionTexts.ts';
 
 export const EMPTY_QUEUE: QueueView = {
@@ -98,7 +99,7 @@ function describeFinished(queue: QueueView): Summary {
         ? t('{0} done · {1} failed', good.length, failed.length)
         : failed.length === 1
           ? t('{0} failed', failed[0].pkg.name)
-          : t('{0} apps failed', failed.length);
+          : t('{0} failed', failed.length);
     return { title, subtitle: '', glyph: 'caution' };
   }
   const subtitle = restarts.length > 0 ? t('Restart Windows to finish.') : '';
@@ -106,8 +107,9 @@ function describeFinished(queue: QueueView): Summary {
 }
 
 function doneTitle(items: QueueItem[]): string {
-  const removed = items.some((item) => item.action === 'uninstall');
-  if (items.length !== 1) return removed ? t('{0} done', items.length) : t('{0} apps are ready', items.length);
+  // "Ready" fits neither an app that is gone nor a tool.
+  const plain = items.some((item) => item.action === 'uninstall' || isTool(item.pkg));
+  if (items.length !== 1) return plain ? t('{0} done', items.length) : t('{0} apps are ready', items.length);
   const { action, pkg } = items[0];
   return ACTION_TEXTS[action].doneTitle(pkg.name);
 }

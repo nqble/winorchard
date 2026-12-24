@@ -39,7 +39,7 @@ pub struct Package {
     pub version: String,
     /// The newer version, for updates only.
     pub available: Option<String>,
-    /// "winget" or "msstore".
+    /// "winget" or "msstore"; "topgrade" for a command-line tool in the queue.
     pub source: String,
 }
 

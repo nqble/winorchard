@@ -16,6 +16,7 @@ import {
   type Shortcuts,
 } from '../bindings';
 import { savedShortcuts } from '../settings/preferences';
+import { isTool } from '../tools/tools';
 import { EMPTY_QUEUE, newer, settledAndGone } from './queueState';
 
 export type QueueControls = {
@@ -36,7 +37,7 @@ export type QueueControls = {
 function useQueueState(elevate: () => boolean): QueueControls {
   const [queue, setQueue] = useState(EMPTY_QUEUE);
   const [expanded, setExpanded] = useState(false);
-  useRefreshWhenDone(queue.running);
+  useRefreshWhenDone(queue);
   useForgetSettled(queue);
 
   useEffect(() => {
@@ -78,12 +79,15 @@ function useQueueState(elevate: () => boolean): QueueControls {
   }, [queue, expanded, elevate]);
 }
 
-/** When the queue is through, asks winget again: updated apps drop off the list, installed ones are marked. */
-function useRefreshWhenDone(running: boolean) {
+/**
+ * When the queue is through, asks winget again: updated apps drop off the list, installed ones are marked. Tools aren't
+ * winget's, so after only those there is nothing to ask.
+ */
+function useRefreshWhenDone({ running, items }: QueueView) {
   const client = useQueryClient();
   const wasRunning = useRef(false);
   useEffect(() => {
-    if (wasRunning.current && !running) {
+    if (wasRunning.current && !running && items.some((item) => !isTool(item.pkg))) {
       void client.invalidateQueries({ queryKey: ['updates'] });
       void client.invalidateQueries({ queryKey: ['installed'] });
       void client.invalidateQueries({ queryKey: ['topgrade-available'] });

@@ -1,5 +1,5 @@
 /**
- * The queue in the bottom right corner: a small card while apps are updated or installed, which opens into the list of
+ * The queue in the bottom right corner: a small card while apps and tools are updated or installed, which opens into the list of
  * them (`QueueList.tsx`). It never takes more than 45% of the window's height, so the page behind it stays usable. Closed,
  * only the ring says that something runs; open, a bar shows how far the queue is. It goes by itself when all went well;
  * a failure or a needed restart stays until it is closed. What it says is worked out in `queueState.ts`.
@@ -10,7 +10,7 @@ import { BusyBar, BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
 import { Glyph } from '../components/Glyph';
 import { t } from '../i18n/language';
-import { QueueList, useTopgradeRuns } from './QueueList';
+import { QueueList } from './QueueList';
 import { describe, endedWell, finishedCount, withState } from './queueState';
 import { useQueue } from './useQueue';
 
@@ -31,7 +31,7 @@ const TEXT = {
     return t('Stop after this one');
   },
   get stopHint() {
-    return t('Finishes the current app and removes the rest.');
+    return t('Finishes the current one and removes the rest.');
   },
   retryAll: (n: number) => t('Retry failed ({0})', n),
 };
@@ -45,7 +45,8 @@ export function QueueSpace() {
   return queue.items.length > 0 ? <div aria-hidden="true" class="h-24 shrink-0" /> : null;
 }
 
-export function QueueCard() {
+/** `onShowTool` opens a tool's page, where its log is. */
+export function QueueCard({ onShowTool }: { onShowTool: (id: string) => void }) {
   const { queue, expanded, clearFinished } = useQueue();
   const leaving = endedWell(queue) && !expanded;
   useEffect(() => {
@@ -63,7 +64,7 @@ export function QueueCard() {
     >
       <Header queue={queue} />
       {expanded && queue.running && <Progress queue={queue} />}
-      {expanded && <QueueList queue={queue} />}
+      {expanded && <QueueList queue={queue} onShowTool={onShowTool} />}
       {expanded && <Footer queue={queue} />}
     </div>
   );
@@ -130,7 +131,6 @@ function Progress({ queue }: { queue: QueueView }) {
 
 function Footer({ queue }: { queue: QueueView }) {
   const { stop, retry } = useQueue();
-  const blocked = useTopgradeRuns();
   const failed = withState(queue, 'failed');
   const canStop = queue.running && withState(queue, 'waiting').length > 0;
   const canRetryAll = !queue.running && failed.length > 1;
@@ -142,9 +142,7 @@ function Footer({ queue }: { queue: QueueView }) {
           {TEXT.stop}
         </Button>
       ) : (
-        <Button disabled={blocked} onClick={() => retry(failed)}>
-          {TEXT.retryAll(failed.length)}
-        </Button>
+        <Button onClick={() => retry(failed)}>{TEXT.retryAll(failed.length)}</Button>
       )}
     </footer>
   );

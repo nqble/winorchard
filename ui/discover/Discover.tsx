@@ -166,7 +166,7 @@ function samePackage(a: Package | null | undefined, b: Package): boolean {
   return a?.id === b.id && a.source === b.source;
 }
 
-export function DiscoverDetail({ state, busy }: { state: DiscoverState; busy: boolean }) {
+export function DiscoverDetail({ state }: { state: DiscoverState }) {
   if (!state.selected) {
     if (!state.search.data?.length) return null;
     return <p class="m-auto p-6 text-center text-muted">{TEXT.choose}</p>;
@@ -177,7 +177,7 @@ export function DiscoverDetail({ state, busy }: { state: DiscoverState; busy: bo
       key={JSON.stringify([pkg.source, pkg.id])}
       pkg={pkg}
       installed={installedCopy(state, pkg)}
-      busy={busy}
+
       icon={state.icons?.[pkg.id.toLowerCase()]}
     />
   );
@@ -186,12 +186,11 @@ export function DiscoverDetail({ state, busy }: { state: DiscoverState; busy: bo
 type EntryProps = {
   pkg: Package;
   installed: Package | undefined;
-  busy: boolean;
   icon?: string;
 };
 
 /** Keyed by app, so one app's update result doesn't show on the next. */
-function CatalogEntry({ pkg, installed, busy, icon }: EntryProps) {
+function CatalogEntry({ pkg, installed, icon }: EntryProps) {
   const details = usePackageDetails(pkg);
   return (
     <article class="motion-rise-inside flex flex-col p-8 pt-4">
@@ -209,9 +208,9 @@ function CatalogEntry({ pkg, installed, busy, icon }: EntryProps) {
         <dd>{pkg.source === 'msstore' ? TEXT.store : pkg.source}</dd>
       </dl>
       {installed ? (
-        <InstalledAction installed={installed} busy={busy} />
+        <InstalledAction installed={installed} />
       ) : (
-        <QueueAction pkg={pkg} action="install" text={TEXT.install} label={t('Install {0}', pkg.name)} busy={busy} />
+        <QueueAction pkg={pkg} action="install" text={TEXT.install} label={t('Install {0}', pkg.name)} />
       )}
       <h2 class="mt-8 mb-2 font-semibold">{TEXT.details}</h2>
       <DetailsCard pkg={pkg} details={details.data} loading={details.isPending} failed={details.isError} />

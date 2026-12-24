@@ -109,3 +109,14 @@ test('failures come first in the open card, then restarts; the running app is on
   assert.deepEqual(names(groups.waiting), ['App4', 'App5']);
   assert.deepEqual(names(groups.done), ['App0']);
 });
+
+test('tools count along with apps in the card', () => {
+  const tool = (name: string, state: QueueItem['state']) => {
+    const app = item(name, state);
+    return { ...app, pkg: { ...app.pkg, source: 'topgrade' } };
+  };
+  const view = (...items: QueueItem[]): QueueView => ({ ...EMPTY_QUEUE, items });
+  assert.equal(describe(view(item('Git', 'done'), tool('Scoop', 'done'))).title, '2 done');
+  assert.equal(describe(view(tool('Scoop', 'done'))).title, 'Scoop is updated');
+  assert.equal(describe(view(tool('Scoop', 'failed'), tool('npm', 'failed'))).title, '2 failed');
+});

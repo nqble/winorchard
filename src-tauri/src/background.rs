@@ -20,7 +20,6 @@ use tauri::{
 use tauri_specta::Event;
 
 use crate::queue::Queue;
-use crate::topgrade::runs::ToolRuns;
 use crate::{app_info, debug};
 
 /// Must match the window's label in `capabilities/default.json` (Tauri's default).
@@ -104,13 +103,13 @@ fn on_close(working: bool) -> Fate {
     if working { Fate::Keep } else { Fate::Destroy }
 }
 
-/// The window reports its work a moment after it began, so the queue and the tools are asked too.
-fn is_working(activity: &Activity, work_running: bool) -> bool {
-    activity.working || work_running
+/// The window reports its work a moment after it began, so the queue is asked too.
+fn is_working(activity: &Activity, queue_running: bool) -> bool {
+    activity.working || queue_running
 }
 
-fn work_is_running(app: &AppHandle) -> bool {
-    app.state::<Arc<Queue>>().is_running() || app.state::<Arc<ToolRuns>>().is_running()
+fn queue_is_running(app: &AppHandle) -> bool {
+    app.state::<Arc<Queue>>().is_running()
 }
 
 /// Whether enough of the window's title bar is on a screen to see and move it.
@@ -228,7 +227,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     };
     let background = window.state::<Background>();
     remember_placement(window, &background);
-    let working = is_working(&lock(&background.activity), work_is_running(window.app_handle()));
+    let working = is_working(&lock(&background.activity), queue_is_running(window.app_handle()));
     if on_close(working) == Fate::Keep {
         api.prevent_close();
         background.closed_while_working.store(true, Ordering::SeqCst);
@@ -263,7 +262,7 @@ pub fn report(app: &AppHandle, activity: Activity) {
     set_status(app, &activity.status);
     let background = app.state::<Background>();
     *lock(&background.activity) = activity.clone();
-    let working = is_working(&activity, work_is_running(app));
+    let working = is_working(&activity, queue_is_running(app));
     let activity = Activity { working, ..activity };
 
     // Taken so a click on the icon can't show the window just as it is destroyed.
@@ -302,7 +301,7 @@ pub fn set_labels(app: &AppHandle, open: &str, quit: &str) -> tauri::Result<()> 
 /// Quits at once when idle. During an update the window opens and asks, so no installer is cut off by accident.
 pub fn request_quit(app: &AppHandle) {
     let reported = lock(&app.state::<Background>().activity).clone();
-    if !is_working(&reported, work_is_running(app)) {
+    if !is_working(&reported, queue_is_running(app)) {
         quit(app);
         return;
     }

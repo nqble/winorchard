@@ -64,7 +64,7 @@ const TEXT = {
     return t('Use sample data');
   },
   get sampleDescription() {
-    return t('Changes to apps are simulated, on the System tab too.');
+    return t('Changes to apps and tools are simulated.');
   },
   get failures() {
     return t('Make sample operations fail');

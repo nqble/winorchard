@@ -1,15 +1,15 @@
-//! The System tab's work: finding Topgrade, asking it which tools it can update here (a dry run), previewing one
-//! step and running one. Windows-only. Running those the user chose one by one: `runs.rs`. Reading what Topgrade says
-//! about its steps is in `steps.rs` and `words.rs`; following a running one in `process.rs` and `log.rs`.
-//! Tauri manages one `Topgrade` for the whole app (see `main.rs`); its commands are in `commands/system.rs`.
+//! Updating command-line tools through Topgrade, the Tools tab's work: finding Topgrade, asking it which tools it can
+//! update here (a dry run), previewing one and running one. Windows-only. The queue updates them, through `logs.rs`.
+//! Reading what Topgrade says about its steps is in `steps.rs` and `words.rs`; following a running one in `process.rs`
+//! and `log.rs`. Tauri manages one `Topgrade` for the whole app (see `main.rs`); its commands are in `commands/tools.rs`.
 
 pub mod log;
+pub mod logs;
 pub mod process;
-pub mod runs;
 pub mod steps;
 mod words;
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -26,7 +26,9 @@ use steps::{NEVER_RUN, TopgradeStep};
 /// Keeps Topgrade's console window from flashing up (Windows' CREATE_NO_WINDOW).
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BUSY: &str = "Topgrade is already running.";
-pub const NOT_OFFERED: &str = "Refresh the System tab and select an available step.";
+pub const NOT_OFFERED: &str = "Look for tools again, then choose one from the list.";
+/// The `source` of a tool in the queue, where an app has "winget" or "msstore".
+pub const SOURCE: &str = "topgrade";
 
 #[derive(Debug, Serialize, Type)]
 pub struct SystemResult {
@@ -38,9 +40,8 @@ pub struct SystemResult {
 pub struct Topgrade {
     /// Held while Topgrade runs: one Topgrade at a time.
     running: Mutex<()>,
-    /// The steps the last dry run offered, by id, with their names. Only these may run, so the window can't ask for any
-    /// other step.
-    offered: Mutex<BTreeMap<String, String>>,
+    /// The step ids the last dry run offered. Only these may run, so the window can't ask for any other step.
+    offered: Mutex<BTreeSet<String>>,
 }
 
 /// topgrade.exe on PATH, or where winget puts the commands of the apps it installs.
@@ -82,14 +83,13 @@ impl Topgrade {
             return Err(reason);
         }
         let found = steps::from_summary(&report.output, &known);
-        *self.offered_steps()? = names_by_id(&found);
+        *self.offered_steps()? = found.iter().filter_map(|step| step.id.clone()).collect();
         Ok(found)
     }
 
-    /// The commands running this offered step would use. Changes nothing.
+    /// The commands running this offered step would use. Changes nothing, so it can run beside another tool's update.
     pub fn preview(&self, id: &str) -> Result<SystemResult, String> {
-        let _running = self.running.try_lock().map_err(|_| BUSY)?;
-        if !self.offered_steps()?.contains_key(id) {
+        if !self.offered_steps()?.contains(id) {
             return Err(NOT_OFFERED.into());
         }
         let mut result = run(&step_args(id, true), true)?;
@@ -99,19 +99,6 @@ impl Topgrade {
         Ok(result)
     }
 
-    /// The offered steps among `ids`, each once, with their names.
-    pub fn chosen(&self, ids: &[String]) -> Result<Vec<(String, String)>, String> {
-        let offered = self.offered_steps()?;
-        let mut chosen: Vec<(String, String)> = Vec::new();
-        for id in ids {
-            let name = offered.get(id).ok_or(NOT_OFFERED)?;
-            if !chosen.iter().any(|(other, _)| other == id) {
-                chosen.push((id.clone(), name.clone()));
-            }
-        }
-        Ok(chosen)
-    }
-
     /// Runs one offered step. `write` and `beat`: see `process::follow`.
     pub fn run_tool(
         &self,
@@ -119,12 +106,16 @@ impl Topgrade {
         write: impl FnMut(Stream, &[u8]),
         beat: impl FnMut() -> bool,
     ) -> Result<End, String> {
-        let _running = self.running.try_lock().map_err(|_| BUSY)?;
+        if !self.offered_steps()?.contains(id) {
+            return Err(NOT_OFFERED.into());
+        }
+        // Looking for tools may still be going on; it guards nothing a panic could break.
+        let _running = self.running.lock().unwrap_or_else(|error| error.into_inner());
         let mut command = command(&step_args(id, false), true)?;
         process::follow(&mut command, write, beat).map_err(could_not_start)
     }
 
-    fn offered_steps(&self) -> Result<std::sync::MutexGuard<'_, BTreeMap<String, String>>, String> {
+    fn offered_steps(&self) -> Result<std::sync::MutexGuard<'_, BTreeSet<String>>, String> {
         self.offered
             .lock()
             .map_err(|_| "Topgrade step list unavailable.".to_owned())
@@ -153,21 +144,6 @@ fn step_args(id: &str, preview: bool) -> Vec<&str> {
 fn planned_commands(output: &str) -> Option<String> {
     let commands: Vec<&str> = output.lines().filter_map(words::planned_command).collect();
     (!commands.is_empty()).then(|| commands.join("\n"))
-}
-
-/// Several names can belong to one step: `vim` also updates Neovim.
-fn names_by_id(found: &[TopgradeStep]) -> BTreeMap<String, String> {
-    let mut names: BTreeMap<String, String> = BTreeMap::new();
-    for step in found {
-        let Some(id) = &step.id else {
-            continue;
-        };
-        names
-            .entry(id.clone())
-            .and_modify(|name| *name = format!("{name}, {}", step.name))
-            .or_insert_with(|| step.name.clone());
-    }
-    names
 }
 
 /// Runs Topgrade to its end and collects what it printed.
@@ -237,20 +213,6 @@ mod tests {
     fn only_offered_steps_can_run() {
         let topgrade = Topgrade::default();
         assert_eq!(topgrade.preview("node").unwrap_err(), NOT_OFFERED);
-        assert_eq!(topgrade.chosen(&["node".into()]).unwrap_err(), NOT_OFFERED);
-    }
-
-    /// Vim, Neovim and voom are three names in Topgrade's report, but one step.
-    #[test]
-    fn a_step_with_several_names_runs_once() {
-        let step = |name: &str, id: &str| TopgradeStep {
-            name: name.into(),
-            id: Some(id.into()),
-            status: steps::READY.into(),
-        };
-        let topgrade = Topgrade::default();
-        *topgrade.offered_steps().unwrap() = names_by_id(&[step("vim", "vim"), step("Neovim", "vim")]);
-        let chosen = topgrade.chosen(&["vim".into(), "vim".into()]).unwrap();
-        assert_eq!(chosen, [("vim".to_owned(), "vim, Neovim".to_owned())]);
+        assert_eq!(topgrade.run_tool("node", |_, _| {}, || false).unwrap_err(), NOT_OFFERED);
     }
 }
