@@ -90,6 +90,15 @@ struct RawResult {
     exit: Option<u32>,
 }
 
+impl RawResult {
+    fn into_outcome(self) -> Outcome {
+        if self.status == "Refused" {
+            return failure(self.message.unwrap_or_default());
+        }
+        winget::outcome(&self.status, self.reboot, self.code, self.exit, self.message.as_deref())
+    }
+}
+
 /// Only plain winget ids from the winget catalog go to the helper: letters, digits and `. _ + -`.
 pub fn can_cover(package: &Package) -> bool {
     let id = &package.id;
@@ -135,22 +144,39 @@ impl Helper {
         self.allowed.contains(id)
     }
 
-    /// Asks the helper to update one app and waits for the result. Blocks: call it from a worker thread.
-    pub fn update(&mut self, id: &str) -> Outcome {
+    /// Asks the helper to update these apps at the same time and waits for every answer, in the same order.
+    /// Blocks: call it from a worker thread.
+    pub fn update_many(&mut self, ids: &[String]) -> Vec<Outcome> {
         let started = Instant::now();
-        let Ok(answer) = self.line.send(id).and_then(|_| self.line.receive()) else {
-            return failure("The administrator helper stopped unexpectedly.".into());
+        let stopped = || {
+            ids.iter()
+                .map(|_| failure("The administrator helper stopped unexpectedly.".into()))
+                .collect::<Vec<_>>()
         };
-        let outcome = read_answer(&answer);
-        let seconds = started.elapsed().as_secs_f64();
-        debug::log(&format!(
-            "[admin] update {id}: {} in {seconds:.1} s",
-            describe(&outcome)
-        ));
-        if !outcome.success {
-            debug::problem(&format!("[admin] update {id}: {}", outcome.message));
+        let Ok(request) = serde_json::to_string(ids) else {
+            return stopped();
+        };
+        if self.line.send(&request).is_err() {
+            return stopped();
         }
-        outcome
+        let mut outcomes = Vec::with_capacity(ids.len());
+        for _ in ids {
+            match self.line.receive() {
+                Ok(answer) => outcomes.push(read_answer(&answer)),
+                Err(_) => {
+                    outcomes.extend(stopped().into_iter().take(ids.len() - outcomes.len()));
+                    break;
+                }
+            }
+        }
+        let seconds = started.elapsed().as_secs_f64();
+        for (id, outcome) in ids.iter().zip(&outcomes) {
+            debug::log(&format!("[admin] update {id}: {} in {seconds:.1} s", describe(outcome)));
+            if !outcome.success {
+                debug::problem(&format!("[admin] update {id}: {}", outcome.message));
+            }
+        }
+        outcomes
     }
 }
 
@@ -184,13 +210,10 @@ fn wait_until_ready(listener: Listener, process: ProcessHandle, allowed: HashSet
 }
 
 fn read_answer(text: &str) -> Outcome {
-    let Ok(raw) = serde_json::from_str::<RawResult>(text) else {
-        return failure("The administrator helper gave an answer WinOrchard couldn't read.".into());
-    };
-    if raw.status == "Refused" {
-        return failure(raw.message.unwrap_or_default());
+    match serde_json::from_str::<RawResult>(text) {
+        Ok(raw) => raw.into_outcome(),
+        Err(_) => failure("The administrator helper gave an answer WinOrchard couldn't read.".into()),
     }
-    winget::outcome(&raw.status, raw.reboot, raw.code, raw.exit, raw.message.as_deref())
 }
 
 fn failure(message: String) -> Outcome {
@@ -249,30 +272,42 @@ fn delete_script(files: &[PathBuf]) -> String {
 
 /// The helper's script. Data (the allow-list, the pipe's name) goes in as base64 and is decoded inside the script, so
 /// nothing in an app's id can change what the script does. It first says whether it has administrator rights, then
-/// answers each id with one line. `Anonymous`: WinOrchard's end of the pipe can't borrow the helper's rights.
+/// takes one JSON array of ids per line and starts one background job per allowed id, so their downloads and installs
+/// can overlap; one answer line per id comes back in the same order. `Anonymous`: WinOrchard's end of the pipe can't
+/// borrow the helper's rights.
 fn helper_script(allowed: &[Allowed], pipe: &str) -> String {
     let encode = |text: &str| BASE64.encode(text.as_bytes());
     let allowed_json = serde_json::to_string(allowed).unwrap_or_default();
     format!(
         "$ErrorActionPreference='Stop';Import-Module Microsoft.WinGet.Client;\
          function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
-         $allowed=@(ConvertFrom-Json (D '{allowed}'));\
+         $allowed=@(ConvertFrom-Json (D '{allowed}') | ForEach-Object {{$_}});\
          $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(D '{pipe}'),[IO.Pipes.PipeDirection]::InOut,\
           [IO.Pipes.PipeOptions]::None,[Security.Principal.TokenImpersonationLevel]::Anonymous);\
          $pipe.Connect({CONNECT_TIMEOUT_MS});$utf8=[Text.UTF8Encoding]::new($false);\
          $in=[IO.StreamReader]::new($pipe,$utf8);$answer=[IO.StreamWriter]::new($pipe,$utf8);\
          $answer.AutoFlush=$true;$answer.NewLine=\"`n\";\
+         $update={{param($id,$source) try{{Import-Module Microsoft.WinGet.Client;\
+          $h=@{{Id=$id;MatchOption='Equals';Mode='Silent'}};if($source){{$h.Source=$source}};\
+          $r=Update-WinGetPackage @h;$c=if($r.ExtendedErrorCode){{'0x{{0:X8}}' -f $r.ExtendedErrorCode.HResult}}else{{''}};\
+          [pscustomobject]@{{Id=$id;Status=[string]$r.Status;Reboot=[bool]$r.RebootRequired;Code=$c;\
+           Exit=[uint32]$r.InstallerErrorCode;Message=[string]$r.ExtendedErrorCode.Message}}\
+         }}catch{{[pscustomobject]@{{Id=$id;Status='Error';Reboot=$false;Code='';Exit=[uint32]0;Message=$_.Exception.Message}}}}}};\
          $answer.WriteLine(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator));\
-         while($null -ne ($id=$in.ReadLine())){{\
-          $out=[ordered]@{{Status='Refused';Reboot=$false;Message='Not in this batch';Code='';Exit=0}};\
-          $a=$allowed | Where-Object {{$_.Id -ceq $id}} | Select-Object -First 1;\
-          if($a){{try{{$h=@{{Id=$a.Id;MatchOption='Equals';Mode='Silent'}};if($a.Source){{$h.Source=$a.Source}};\
-           $r=Update-WinGetPackage @h;$out.Status=[string]$r.Status;$out.Reboot=[bool]$r.RebootRequired;\
-           $out.Exit=[uint32]$r.InstallerErrorCode;$out.Message=[string]$r.ExtendedErrorCode.Message;\
-           if($r.ExtendedErrorCode){{$out.Code='0x{{0:X8}}' -f $r.ExtendedErrorCode.HResult}}\
-          }}catch{{$out.Status='Error';$out.Message=$_.Exception.Message}}}};\
-          $answer.WriteLine(($out|ConvertTo-Json -Compress))\
-         }}",
+         while($null -ne ($line=$in.ReadLine())){{\
+          $ids=@($line | ConvertFrom-Json | ForEach-Object {{$_}});$jobs=@();\
+          foreach($id in $ids){{\
+           $a=$allowed | Where-Object {{$_.Id -ceq $id}} | Select-Object -First 1;\
+           if($a){{$jobs+=@{{Id=$id;Job=(Start-Job -ScriptBlock $update -ArgumentList $a.Id,$a.Source)}}}}\
+           else{{$jobs+=@{{Id=$id;Refused='Not in this batch'}}}}\
+          }};\
+          foreach($entry in $jobs){{\
+           if($entry.Refused){{$out=[pscustomobject]@{{Id=$entry.Id;Status='Refused';Reboot=$false;Message=$entry.Refused;Code='';Exit=0}}}}\
+           else{{$got=@(Receive-Job -Job $entry.Job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue);\
+            $out=if($got.Count -gt 0 -and $got[$got.Count-1].PSObject.Properties['Status']){{$got[$got.Count-1]}}else{{[pscustomobject]@{{Id=$entry.Id;Status='Error';Reboot=$false;Message='The administrator helper gave an answer WinOrchard couldn''t read.';Code='';Exit=0}}}}}};\
+           $answer.WriteLine(($out|ConvertTo-Json -Compress))\
+          }}\
+         }};Get-Job | Stop-Job -ErrorAction SilentlyContinue;Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue",
         allowed = encode(&allowed_json),
         pipe = encode(pipe),
     )
@@ -416,10 +451,16 @@ mod tests {
         let update = "function Update-WinGetPackage($Id,$MatchOption,$Mode,$Source){\
             [pscustomobject]@{Status='InstallError';RebootRequired=$false;InstallerErrorCode=[uint32]1603;\
             ExtendedErrorCode=[Runtime.InteropServices.COMException]::new('',0x8A150049)}}";
-        let allowed = [Allowed {
-            id: "A.A",
-            source: "winget",
-        }];
+        let allowed = [
+            Allowed {
+                id: "A.A",
+                source: "winget",
+            },
+            Allowed {
+                id: "B.B",
+                source: "winget",
+            },
+        ];
         let name = unique_name();
         let listener = Listener::new(&name).unwrap();
         let script = helper_script(&allowed, &name).replace("Import-Module Microsoft.WinGet.Client", update);
@@ -430,13 +471,34 @@ mod tests {
         }
         let mut line = listener.into_line().unwrap();
         assert!(["True", "False"].contains(&line.receive().unwrap().as_str()));
-        line.send("A.A").unwrap();
+        line.send(r#"["A.A"]"#).unwrap();
+        let single = line.receive().unwrap();
+        assert!(single.contains(r#""Id":"A.A""#), "{single}");
         assert_eq!(
-            read_answer(&line.receive().unwrap()).message,
+            read_answer(&single).message,
             "The installer reported an error. (0x8A150049, exit code 1603)"
         );
-        line.send("Not.Allowed").unwrap();
-        assert_eq!(read_answer(&line.receive().unwrap()).message, "Not in this batch");
+        line.send(r#"["A.A","B.B"]"#).unwrap();
+        let first = line.receive().unwrap();
+        let second = line.receive().unwrap();
+        assert!(first.contains(r#""Id":"A.A""#), "{first}");
+        assert!(second.contains(r#""Id":"B.B""#), "{second}");
+        for answer in [&first, &second] {
+            assert_eq!(
+                read_answer(answer).message,
+                "The installer reported an error. (0x8A150049, exit code 1603)"
+            );
+        }
+        line.send(r#"["A.A","Not.Allowed"]"#).unwrap();
+        let first = line.receive().unwrap();
+        let refused = line.receive().unwrap();
+        assert!(first.contains(r#""Id":"A.A""#), "{first}");
+        assert!(refused.contains(r#""Id":"Not.Allowed""#), "{refused}");
+        assert_eq!(
+            read_answer(&first).message,
+            "The installer reported an error. (0x8A150049, exit code 1603)"
+        );
+        assert_eq!(read_answer(&refused).message, "Not in this batch");
         drop(line);
         helper.join().unwrap().expect("it quits when the pipe closes");
     }

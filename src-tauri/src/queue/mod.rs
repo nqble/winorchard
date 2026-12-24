@@ -1,8 +1,10 @@
-//! The queue: every update and install goes through it, one app at a time (many Windows installers can't run side by
-//! side). It runs here in Rust, on its own thread, so it carries on whatever the window does. After each change the
-//! window gets the whole queue as a `QueueChanged` event; `commands/queue.rs` holds what the window can ask for.
-//! Order: `order.rs`. Carrying on after WinOrchard was closed halfway: `pending.rs`. Administrator rights: `admin.rs`.
-//! Installing without shortcuts: `shortcuts.rs`.
+//! The queue: every update and install goes through it. Normal apps may run up to `MAX_ACTIVE` at once: WinGet
+//! downloads first and takes its cross-process install lock only for the installer itself, so downloads overlap and
+//! unsafe installers wait their turn. Runtimes, PowerShell and apps whose shortcuts need watching still run alone. It
+//! runs here in Rust, on its own thread, so it carries on whatever the window does. After each change the window gets
+//! the whole queue as a `QueueChanged` event; `commands/queue.rs` holds what the window can ask for. Order: `order.rs`.
+//! Carrying on after WinOrchard was closed halfway: `pending.rs`. Administrator rights: `admin.rs`. Installing without
+//! shortcuts: `shortcuts.rs`.
 
 mod admin;
 pub mod order;
@@ -17,10 +19,14 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
 use crate::sample::{self, Sample};
-use crate::shortcuts::{Before, Shortcuts};
+use crate::shortcuts::{Before, Shortcuts, watches};
 use crate::winget::{self, Action, Outcome, Package, cache, errors};
 use crate::{debug, elevated, icons, in_use};
 use admin::Admin;
+use order::Rank;
+
+/// Normal apps that may be running at once. Kept small: each one is a PowerShell and a WinGet process of its own.
+const MAX_ACTIVE: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -53,7 +59,7 @@ pub struct QueueItem {
 pub struct QueueView {
     /// Goes up with every change, so the window can tell which of two answers is newer.
     pub revision: u32,
-    /// In the order they run: finished ones first, then the running one, then those waiting.
+    /// In the order they run: finished ones first, then the running ones, then those waiting.
     pub items: Vec<QueueItem>,
     pub running: bool,
     /// Windows is asking for administrator rights right now.
@@ -109,7 +115,7 @@ impl QueueView {
             .retain(|item| item.state != ItemState::Waiting || !is_app(item, id, source));
     }
 
-    /// The running app is never cut off; everything after it leaves the queue.
+    /// The running apps are never cut off; everything after them leaves the queue.
     fn stop(&mut self) {
         self.items.retain(|item| item.state != ItemState::Waiting);
     }
@@ -123,8 +129,53 @@ impl QueueView {
         self.items.iter().find(|item| item.state == ItemState::Waiting)
     }
 
-    fn finish(&mut self, outcome: Outcome) {
-        let Some(item) = self.items.iter_mut().find(|item| item.state == ItemState::Running) else {
+    /// Up to `limit` waiting apps from the front. A runtime, PowerShell, or an app whose shortcuts need watching goes by
+    /// itself, so its installer cannot disturb another running one or share a shortcut snapshot.
+    fn next_wave(&self, limit: usize) -> Vec<QueueItem> {
+        let Some(first) = self.next() else {
+            return Vec::new();
+        };
+        let rank = order::rank(&first.pkg);
+        if rank != Rank::Normal || watches(first.action, first.shortcuts) {
+            return vec![first.clone()];
+        }
+        let mut wave = Vec::new();
+        for item in self
+            .items
+            .iter()
+            .filter(|item| item.state == ItemState::Waiting && order::rank(&item.pkg) == rank)
+        {
+            if wave.len() >= limit || watches(item.action, item.shortcuts) {
+                break;
+            }
+            wave.push(item.clone());
+        }
+        wave
+    }
+
+    fn mark_running(&mut self, wave: &[QueueItem]) {
+        for wanted in wave {
+            if let Some(item) = self
+                .items
+                .iter_mut()
+                .find(|item| item.state == ItemState::Waiting && is_app(item, &wanted.pkg.id, &wanted.pkg.source))
+            {
+                item.state = ItemState::Running;
+            }
+        }
+        self.items.sort_by_key(|item| match item.state {
+            ItemState::Waiting => 2,
+            ItemState::Running => 1,
+            _ => 0,
+        });
+    }
+
+    fn finish(&mut self, id: &str, source: &str, outcome: Outcome) {
+        let Some(item) = self
+            .items
+            .iter_mut()
+            .find(|item| item.state == ItemState::Running && is_app(item, id, source))
+        else {
             return;
         };
         item.state = match (outcome.success, outcome.restart_needed) {
@@ -201,73 +252,67 @@ impl Queue {
         self.change(app, QueueView::clear_finished);
     }
 
-    /// Runs what is waiting until nothing is, including apps added meanwhile.
+    /// Runs what is waiting, wave after wave, including apps added meanwhile.
     fn work(&self, app: &AppHandle) {
         debug::log("Queue started");
         let mut admin = Admin::default();
         let mut shared_shortcuts = Vec::new();
-        while let Some(next) = self.next_or_end(app, &mut shared_shortcuts) {
-            let pretend = app.state::<Sample>().active() || sample::is_sample_id(&next.pkg.id);
-            if !pretend {
-                admin.prepare(self, app, &next);
+        loop {
+            let wave = self.change(app, |view| view.next_wave(MAX_ACTIVE));
+            if wave.is_empty() {
+                if !shared_shortcuts.is_empty() {
+                    self.change(app, |view| view.asking_for_admin = true);
+                    elevated::delete_shared_shortcuts(&std::mem::take(&mut shared_shortcuts));
+                    self.change(app, |view| view.asking_for_admin = false);
+                }
+                // Under one lock, so an app added at the last moment either is seen here or starts a new run.
+                let more = self.change(app, |view| {
+                    let more = view.next().is_some();
+                    view.running = more;
+                    more
+                });
+                if more {
+                    continue;
+                }
+                break;
             }
-            // It may have been removed while Windows was asking.
-            if !self.begin(app, &next) {
+            let pretend = app.state::<Sample>().active() || sample::is_sample_id(&wave[0].pkg.id);
+            if !pretend {
+                // Peek first: `prepare` blocks on the UAC prompt, and it needs the whole wave to ask only once.
+                admin.prepare(self, app, &wave);
+            }
+            let wave = self.change(app, |view| {
+                // An app removed while Windows was asking must not be run anyway.
+                let wave: Vec<QueueItem> = wave
+                    .into_iter()
+                    .filter(|item| {
+                        view.items.iter().any(|waiting| {
+                            waiting.state == ItemState::Waiting && is_app(waiting, &item.pkg.id, &item.pkg.source)
+                        })
+                    })
+                    .collect();
+                view.mark_running(&wave);
+                wave
+            });
+            if wave.is_empty() {
                 continue;
             }
-            let outcome = if pretend {
+            if pretend {
                 std::thread::sleep(sample::RUN_TIME);
-                app.state::<Sample>()
-                    .action(&next.pkg.id, next.action == Action::Update)
-            } else {
-                let before = Before::look(app, next.action, next.shortcuts);
-                let outcome = run_one(&next, &mut admin);
-                if let (true, Some(before)) = (outcome.success, before) {
-                    shared_shortcuts.extend(before.remove_new());
+                for item in &wave {
+                    let outcome = app
+                        .state::<Sample>()
+                        .action(&item.pkg.id, item.action == Action::Update);
+                    self.change(app, |view| view.finish(&item.pkg.id, &item.pkg.source, outcome));
                 }
-                outcome
-            };
-            self.change(app, |view| view.finish(outcome));
+            } else {
+                let outcomes = run_wave(app, &wave, &mut admin, &mut shared_shortcuts);
+                for (item, outcome) in wave.into_iter().zip(outcomes) {
+                    record(&item, outcome, self, app);
+                }
+            }
         }
         debug::log("Queue finished");
-    }
-
-    /// The next app, or the end of this run. Both under one lock, so an app added at the last moment either is seen
-    /// here or starts a new run. Before the end, unwanted shortcuts that need administrator rights go in one prompt.
-    fn next_or_end(&self, app: &AppHandle, shared_shortcuts: &mut Vec<PathBuf>) -> Option<QueueItem> {
-        if let Some(next) = self.lock().next() {
-            return Some(next.clone());
-        }
-        if !shared_shortcuts.is_empty() {
-            self.change(app, |view| view.asking_for_admin = true);
-            elevated::delete_shared_shortcuts(&std::mem::take(shared_shortcuts));
-            self.change(app, |view| view.asking_for_admin = false);
-        }
-        self.change(app, |view| {
-            let next = view.next().cloned();
-            view.running = next.is_some();
-            next
-        })
-    }
-
-    fn begin(&self, app: &AppHandle, next: &QueueItem) -> bool {
-        self.change(app, |view| {
-            let waiting = view
-                .items
-                .iter_mut()
-                .find(|item| item.state == ItemState::Waiting && is_app(item, &next.pkg.id, &next.pkg.source));
-            let Some(item) = waiting else {
-                return false;
-            };
-            item.state = ItemState::Running;
-            // An app added while Windows was asking may have been sorted in front of it.
-            view.items.sort_by_key(|item| match item.state {
-                ItemState::Waiting => 2,
-                ItemState::Running => 1,
-                _ => 0,
-            });
-            true
-        })
     }
 
     /// Every change goes through here: it is saved for a restart, and the window hears about it.
@@ -293,16 +338,74 @@ impl Queue {
     }
 }
 
-fn run_one(item: &QueueItem, admin: &mut Admin) -> Outcome {
-    let normal_way = || winget::run_action(item.action, &item.pkg.id, &item.pkg.source);
-    let mut outcome = admin.update(item).unwrap_or_else(normal_way);
+/// Runs the apps in one wave. Normal apps go in parallel PowerShell processes; the apps the helper covers go to it
+/// as one batch. Any slot that falls back to the normal way runs after the others.
+fn run_wave(
+    app: &AppHandle,
+    wave: &[QueueItem],
+    admin: &mut Admin,
+    shared_shortcuts: &mut Vec<PathBuf>,
+) -> Vec<Outcome> {
+    let before = if wave.len() == 1 {
+        Before::look(app, wave[0].action, wave[0].shortcuts)
+    } else {
+        None
+    };
+    let helper_covers: Vec<bool> = wave.iter().map(|item| admin.covers(item)).collect();
+    let mut outcomes: Vec<Option<Outcome>> = vec![None; wave.len()];
+    std::thread::scope(|scope| {
+        let mut normal = Vec::new();
+        for (index, item) in wave.iter().enumerate() {
+            if helper_covers[index] {
+                continue;
+            }
+            let (action, id, source) = (item.action, item.pkg.id.clone(), item.pkg.source.clone());
+            normal.push((index, scope.spawn(move || winget::run_action(action, &id, &source))));
+        }
+        let helper_outcomes = admin.update_wave(wave);
+        for (slot, outcome) in helper_outcomes.into_iter().enumerate() {
+            if outcome.is_some() {
+                outcomes[slot] = outcome;
+            }
+        }
+        for (index, thread) in normal {
+            outcomes[index] = Some(thread.join().unwrap_or_else(|_| stopped()));
+        }
+    });
+    let outcomes: Vec<Outcome> = outcomes
+        .into_iter()
+        .enumerate()
+        .map(|(index, outcome)| {
+            outcome
+                .unwrap_or_else(|| winget::run_action(wave[index].action, &wave[index].pkg.id, &wave[index].pkg.source))
+        })
+        .collect();
+    if wave.len() == 1
+        && let Some(before) = before
+        && outcomes[0].success
+    {
+        shared_shortcuts.extend(before.remove_new());
+    }
+    outcomes
+}
+
+fn stopped() -> Outcome {
+    Outcome {
+        success: false,
+        message: "The update stopped unexpectedly.".into(),
+        restart_needed: false,
+        code: None,
+    }
+}
+
+fn record(item: &QueueItem, mut outcome: Outcome, queue: &Queue, app: &AppHandle) {
     if outcome.success {
         remember(item);
         icons::forget(&item.pkg.id);
     } else if errors::may_be_in_use(outcome.code.as_deref()) {
         name_what_uses_it(&item.pkg, &mut outcome);
     }
-    outcome
+    queue.change(app, |view| view.finish(&item.pkg.id, &item.pkg.source, outcome));
 }
 
 fn name_what_uses_it(pkg: &Package, outcome: &mut Outcome) {
@@ -351,17 +454,33 @@ mod tests {
             .iter()
             .position(|item| item.state == ItemState::Waiting)
             .unwrap();
+        let id = view.items[index].pkg.id.clone();
         view.items[index].state = ItemState::Running;
-        view.finish(Outcome {
-            success,
-            message: if success { "" } else { "Blocked" }.into(),
-            restart_needed: false,
-            code: None,
-        });
+        view.finish(
+            &id,
+            "winget",
+            Outcome {
+                success,
+                message: if success { "" } else { "Blocked" }.into(),
+                restart_needed: false,
+                code: None,
+            },
+        );
     }
 
     fn ids(view: &QueueView) -> Vec<&str> {
         view.items.iter().map(|item| item.pkg.id.as_str()).collect()
+    }
+
+    fn wave_ids(wave: &[QueueItem]) -> Vec<&str> {
+        wave.iter().map(|item| item.pkg.id.as_str()).collect()
+    }
+
+    fn running(view: &QueueView) -> usize {
+        view.items
+            .iter()
+            .filter(|item| item.state == ItemState::Running)
+            .count()
     }
 
     #[test]
@@ -386,6 +505,78 @@ mod tests {
             ids(&view),
             ["A.A", "B.B", "Microsoft.DotNet.Runtime.8", "Microsoft.PowerShell"]
         );
+    }
+
+    #[test]
+    fn a_wave_takes_three_normal_apps_and_leaves_runtimes_and_powershell_alone() {
+        let mut view = QueueView::default();
+        add(
+            &mut view,
+            &[
+                "A.A",
+                "B.B",
+                "C.C",
+                "D.D",
+                "Microsoft.DotNet.Runtime.8",
+                "Microsoft.PowerShell",
+            ],
+        );
+        let first = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&first), ["A.A", "B.B", "C.C"]);
+        view.mark_running(&first);
+        assert_eq!(running(&view), 3);
+
+        let second = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&second), ["D.D"]);
+        view.mark_running(&second);
+
+        let runtime = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&runtime), ["Microsoft.DotNet.Runtime.8"]);
+        view.mark_running(&runtime);
+
+        let powershell = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&powershell), ["Microsoft.PowerShell"]);
+    }
+
+    #[test]
+    fn an_app_whose_shortcuts_need_watching_runs_alone() {
+        let mut view = QueueView::default();
+        let watched = Shortcuts {
+            desktop: false,
+            start_menu: true,
+        };
+        view.add(vec![package("A.A")], Action::Install, true, BOTH);
+        view.add(vec![package("B.B")], Action::Install, true, watched);
+        view.add(vec![package("C.C")], Action::Install, true, BOTH);
+        let wave = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&wave), ["A.A"]);
+        view.mark_running(&wave);
+        let wave = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&wave), ["B.B"]);
+        view.mark_running(&wave);
+        let wave = view.next_wave(MAX_ACTIVE);
+        assert_eq!(wave_ids(&wave), ["C.C"]);
+    }
+
+    #[test]
+    fn a_wave_marks_every_app_running_and_finishes_the_one_named() {
+        let mut view = QueueView::default();
+        add(&mut view, &["A.A", "B.B"]);
+        let wave = view.next_wave(MAX_ACTIVE);
+        view.mark_running(&wave);
+        assert_eq!(running(&view), 2);
+        view.finish(
+            "B.B",
+            "winget",
+            Outcome {
+                success: false,
+                message: "Blocked".into(),
+                restart_needed: false,
+                code: None,
+            },
+        );
+        assert_eq!(view.items[0].state, ItemState::Running);
+        assert_eq!(view.items[1].state, ItemState::Failed);
     }
 
     #[test]

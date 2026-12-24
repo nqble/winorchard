@@ -86,6 +86,12 @@ impl Before {
     }
 }
 
+/// Whether `Before::look` has anything to do: a shortcut folder where new shortcuts aren't wanted.
+pub fn watches(action: Action, wanted: Shortcuts) -> bool {
+    let wanted = wanted_after(action, wanted);
+    !(wanted.desktop && wanted.start_menu)
+}
+
 /// An update may rename its Start menu entry, or add one for a new program: those are left alone.
 fn wanted_after(action: Action, wanted: Shortcuts) -> Shortcuts {
     Shortcuts {
@@ -203,6 +209,25 @@ mod tests {
         assert_eq!(wanted_after(Action::Install, none), none);
         let after_update = wanted_after(Action::Update, none);
         assert!(after_update.start_menu && !after_update.desktop);
+    }
+
+    #[test]
+    fn shortcut_watching_is_only_needed_when_a_folder_is_unwanted() {
+        let both = Shortcuts {
+            desktop: true,
+            start_menu: true,
+        };
+        let no_desktop = Shortcuts {
+            desktop: false,
+            start_menu: true,
+        };
+        let none = Shortcuts {
+            desktop: false,
+            start_menu: false,
+        };
+        assert!(!watches(Action::Install, both) && !watches(Action::Update, both));
+        assert!(watches(Action::Install, no_desktop) && watches(Action::Update, no_desktop));
+        assert!(watches(Action::Install, none) && watches(Action::Update, none));
     }
 
     #[test]

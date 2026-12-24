@@ -32,6 +32,10 @@ test('while it runs, the card names the app and counts those waiting', () => {
   const running = queue(true, item('Git', 'running'), item('OBS', 'waiting'), item('VLC', 'waiting', 'install'));
   assert.deepEqual(describe(running), { title: 'Updating Git', subtitle: '2 waiting' });
   assert.equal(describe(queue(true, item('VLC', 'running', 'install'))).title, 'Installing VLC');
+  assert.deepEqual(
+    describe(queue(true, item('Git', 'running'), item('OBS', 'running', 'install'), item('VLC', 'waiting'))),
+    { title: '2 apps at once', subtitle: '1 waiting' },
+  );
   assert.equal(describe({ ...running, askingForAdmin: true }).title, 'Waiting for permission…');
 });
 

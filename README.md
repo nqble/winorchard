@@ -50,8 +50,10 @@ an app that updates itself. When an update fails, WinOrchard says why in plain w
 
 ### Queue
 
-Updates and installs run one after another, with their progress in the corner. Add more at any time, remove waiting
-ones and retry failed ones. Close the window and they carry on in the notification area.
+Updates and installs run up to three at a time, with their progress in the corner. WinGet still runs one installer at
+a time where Windows requires it, while downloads overlap. With desktop shortcuts turned off, updates still run one
+at a time so their shortcut snapshots can be watched. Add more at any time, remove waiting ones and retry failed
+ones. Close the window and they carry on in the notification area.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/queue-dark.png">

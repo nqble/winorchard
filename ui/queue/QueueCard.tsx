@@ -29,10 +29,10 @@ const TEXT = {
     return t('Close');
   },
   get stop() {
-    return t('Stop after this one');
+    return t('Stop after the running apps');
   },
   get stopHint() {
-    return t('Finishes the current app and removes the rest.');
+    return t('Finishes the running apps and removes the rest.');
   },
   retryAll: (n: number) => t('Retry failed ({0})', n),
   get retry() {

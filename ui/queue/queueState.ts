@@ -66,10 +66,11 @@ export function describe(queue: QueueView): Summary {
 
 function describeRunning(queue: QueueView): Summary {
   const waiting = withState(queue, 'waiting');
-  const running = withState(queue, 'running')[0];
+  const running = withState(queue, 'running');
   const subtitle = waiting.length > 0 ? t('{0} waiting', waiting.length) : '';
-  if (!running) return { title: t('Getting ready…'), subtitle };
-  const { action, pkg } = running;
+  if (running.length === 0) return { title: t('Getting ready…'), subtitle };
+  if (running.length > 1) return { title: t('{0} apps at once', running.length), subtitle };
+  const { action, pkg } = running[0];
   return { title: action === 'install' ? t('Installing {0}', pkg.name) : t('Updating {0}', pkg.name), subtitle };
 }
 

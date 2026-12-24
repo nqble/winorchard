@@ -24,14 +24,35 @@ pub struct Admin {
 }
 
 impl Admin {
-    /// Called before each app; asks Windows if that is worth it now. Blocks until the user answered.
-    pub fn prepare(&mut self, queue: &Queue, app: &AppHandle, next: &QueueItem) {
+    /// Called before each wave; asks Windows once if the waiting apps are worth it. Blocks until the user answered.
+    pub fn prepare(&mut self, queue: &Queue, app: &AppHandle, wave: &[QueueItem]) {
+        self.prepare_with(
+            queue,
+            wave,
+            || queue.change(app, |view| view.asking_for_admin = true),
+            |granted| {
+                queue.change(app, |view| {
+                    view.asking_for_admin = false;
+                    view.admin_declined = !granted;
+                });
+            },
+            Helper::start,
+        );
+    }
+
+    /// Looks at the whole wave, not only its first app: an install or a per-user update can lead a wave that also holds
+    /// updates the helper can cover. `before`/`after` report the prompt to the window and `start` is injected in tests.
+    fn prepare_with(
+        &mut self,
+        queue: &Queue,
+        wave: &[QueueItem],
+        before: impl FnOnce(),
+        after: impl FnOnce(bool),
+        start: impl FnOnce(&[Package]) -> Start,
+    ) {
         // A PowerShell update closes PowerShell processes, the helper's included: let it go first.
-        if order::rank(&next.pkg) == Rank::PowerShell {
+        if wave.iter().any(|item| order::rank(&item.pkg) == Rank::PowerShell) {
             self.helper = None;
-            return;
-        }
-        if self.asked.contains(&next.pkg.id) || !wants_helper(next) {
             return;
         }
         let waiting: Vec<Package> = queue
@@ -45,39 +66,60 @@ impl Admin {
             return;
         }
         self.asked.extend(waiting.iter().map(|pkg| pkg.id.clone()));
-        queue.change(app, |view| view.asking_for_admin = true);
-        let granted = self.ask(&waiting);
-        queue.change(app, |view| {
-            view.asking_for_admin = false;
-            view.admin_declined = !granted;
-        });
-    }
-
-    fn ask(&mut self, packages: &[Package]) -> bool {
-        match Helper::start(packages) {
+        before();
+        let granted = match start(&waiting) {
             Start::Ready(helper) => {
                 self.helper = Some(helper);
-                return true;
+                true
             }
-            Start::Declined => {}
-            Start::Failed(reason) => debug::log(&format!("No administrator helper: {reason}")),
-        }
-        false
+            Start::Declined => false,
+            Start::Failed(reason) => {
+                debug::log(&format!("No administrator helper: {reason}"));
+                false
+            }
+        };
+        after(granted);
     }
 
-    /// Updates the app with the helper; `None` when it has to run the normal way.
-    pub fn update(&mut self, item: &QueueItem) -> Option<Outcome> {
+    /// Whether the helper takes this app, as `update_wave` will decide it.
+    pub fn covers(&self, item: &QueueItem) -> bool {
+        self.helper
+            .as_ref()
+            .is_some_and(|helper| item.action == Action::Update && item.elevate && helper.covers(&item.pkg.id))
+    }
+
+    /// Updates the apps the helper covers, all at once through its background jobs. One slot per app; `None`
+    /// means it has to run the normal way.
+    pub fn update_wave(&mut self, items: &[QueueItem]) -> Vec<Option<Outcome>> {
         if self.helper.as_ref().is_some_and(Helper::has_ended) {
             debug::problem("The administrator helper stopped early; the rest runs without it");
             self.helper = None;
         }
-        let helper = self.helper.as_mut()?;
-        let covered = item.action == Action::Update && item.elevate && helper.covers(&item.pkg.id);
-        if !covered {
-            return None;
+        let Some(helper) = self.helper.as_mut() else {
+            return vec![None; items.len()];
+        };
+        let covered: Vec<usize> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.action == Action::Update && item.elevate && helper.covers(&item.pkg.id))
+            .map(|(index, _)| index)
+            .collect();
+        if covered.is_empty() {
+            return vec![None; items.len()];
         }
-        let outcome = helper.update(&item.pkg.id);
-        (!errors::refuses_administrator(outcome.code.as_deref())).then_some(outcome)
+        let ids: Vec<String> = covered.iter().map(|&index| items[index].pkg.id.clone()).collect();
+        let outcomes = helper.update_many(&ids);
+        let mut results = vec![None; items.len()];
+        for (slot, outcome) in covered.into_iter().zip(outcomes) {
+            if !errors::refuses_administrator(outcome.code.as_deref()) {
+                results[slot] = Some(outcome);
+            }
+        }
+        if self.helper.as_ref().is_some_and(Helper::has_ended) {
+            debug::problem("The administrator helper stopped early; the rest runs without it");
+            self.helper = None;
+        }
+        results
     }
 }
 
@@ -100,8 +142,10 @@ fn wants_helper(item: &QueueItem) -> bool {
 mod tests {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    use std::sync::Mutex;
 
     use super::super::tests::{BOTH, package};
+    use super::super::{MAX_ACTIVE, QueueView};
     use super::*;
 
     fn item(id: &str, action: Action, elevate: bool) -> QueueItem {
@@ -129,6 +173,52 @@ mod tests {
         assert!(worth_asking(&[b, c, package("D.D")], &asked));
     }
 
+    /// One prompt for a wave whose first app doesn't take the helper (an install, or an update that doesn't ask for
+    /// administrator rights, such as a per-user app). Returns each batch the helper was asked to start with.
+    fn prompts_for_wave_with_leading(first: QueueItem) -> Vec<Vec<String>> {
+        let queue = Queue {
+            view: Mutex::new(QueueView {
+                items: vec![
+                    first,
+                    item("B.B", Action::Update, true),
+                    item("C.C", Action::Update, true),
+                ],
+                ..QueueView::default()
+            }),
+        };
+        let wave = queue.lock().next_wave(MAX_ACTIVE);
+        let mut admin = Admin::default();
+        let mut prompts = Vec::new();
+        for _ in 0..2 {
+            admin.prepare_with(
+                &queue,
+                &wave,
+                || {},
+                |_| {},
+                |packages| {
+                    prompts.push(packages.iter().map(|pkg| pkg.id.clone()).collect());
+                    Start::Declined
+                },
+            );
+        }
+        prompts
+    }
+
+    #[test]
+    fn one_prompt_for_a_wave_that_starts_with_an_install_or_a_non_helper_update() {
+        let expected = vec![vec!["B.B".to_string(), "C.C".to_string()]];
+        assert_eq!(
+            prompts_for_wave_with_leading(item("A.Install", Action::Install, true)),
+            expected,
+            "an install leading the wave doesn't stop the two updates asking once"
+        );
+        assert_eq!(
+            prompts_for_wave_with_leading(item("A.PerUser", Action::Update, false)),
+            expected,
+            "a per-user update leading the wave doesn't stop the two updates asking once"
+        );
+    }
+
     #[test]
     fn apps_after_a_helper_that_died_run_the_normal_way() {
         let mut process = Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
@@ -138,7 +228,7 @@ mod tests {
             helper: Some(helper),
             ..Admin::default()
         };
-        assert!(admin.update(&item("A.A", Action::Update, true)).is_none());
+        assert!(admin.update_wave(&[item("A.A", Action::Update, true)])[0].is_none());
     }
 
     /// Plays a helper whose update ends with `code`, and returns what the queue is told.
@@ -156,9 +246,14 @@ mod tests {
             helper: Some(helper),
             ..Admin::default()
         };
-        let answer = format!(r#"{{"Status":"InstallError","Reboot":false,"Message":"","Code":"{code}","Exit":0}}"#);
+        let answer =
+            format!(r#"{{"Id":"A.A","Status":"InstallError","Reboot":false,"Message":"","Code":"{code}","Exit":0}}"#);
         writeln!(other_end, "{answer}").unwrap();
-        admin.update(&item("A.A", Action::Update, true))
+        admin
+            .update_wave(&[item("A.A", Action::Update, true)])
+            .into_iter()
+            .next()
+            .unwrap()
     }
 
     #[test]
