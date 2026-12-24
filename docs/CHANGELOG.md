@@ -48,3 +48,8 @@ WinOrchard updates, installs and looks after your Windows apps in one window, on
 - **Windows' contrast themes work.** Switches showed no difference between on and off.
 - **"Restart Windows to finish" shows when an installer asks for it.** It never did, and some of those updates showed as failed.
 - **Errors are plain text.** They could contain codes like "[31;1m".
+- **Apps installed only for you stay yours.** With an .msi installer, they could be updated as administrator, for the wrong account.
+- **The list of updates no longer shows up empty** when it is read while being saved.
+- **The System tab remembers which tools you switched off,** also after its window closed.
+- **The System tab shows exactly what a tool will run.** For the Microsoft Store it showed only the check for updates.
+- **The System tab works when Windows is in German, French, Spanish, Korean or Lithuanian,** and with more tools, such as JetBrains plugins and Neovim.
