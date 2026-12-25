@@ -33,7 +33,7 @@
 
 ## Why WinOrchard
 
-- 🍎 **Everything in one place.** Update, find and install apps without typing a command.
+- 🍎 **Everything in one place.** Update, find, install and uninstall apps without typing a command.
 - 🛡️ **One administrator prompt.** Update many apps and Windows asks once, not for each.
 - 🪶 **Light.** The installer is about 2.5 MB. The app uses about 0% CPU when idle and gives its window's memory back.
 - 🪟 **At home on Windows 11.** Mica, Windows' own fonts and controls, light and dark.
@@ -50,12 +50,22 @@ an app that updates itself. When an update fails, WinOrchard says why in plain w
 
 ### Queue
 
-Updates and installs run one after another, with their progress in the corner. Add more at any time, remove waiting
+Updates, installs and uninstalls run one after another, with their progress in the corner. Add more at any time, remove waiting
 ones and retry failed ones. Close the window and they carry on in the notification area.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/queue-dark.png">
   <img src="docs/images/queue-light.png" alt="The queue in the corner: one app updating, two waiting, two done">
+</picture>
+
+### Installed
+
+See every app on your PC, also those that didn't come from winget, and uninstall the ones you no longer need. WinOrchard
+asks first, says if the app is open or others may need it, and checks afterwards that it is really gone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/installed-dark.png">
+  <img src="docs/images/installed-light.png" alt="The Installed tab: every app on the left; the selected one asks whether to uninstall it">
 </picture>
 
 ### Discover
