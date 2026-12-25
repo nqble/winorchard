@@ -2,13 +2,13 @@
  * The left pane of the Tools tab, like the Updates list: the count, a button to look again and "Update all", then the
  * tools. Those left out of "Update all" and those that can't be updated here are folded away below them.
  */
-import type { ItemState, QueueView, TopgradeStep } from '../bindings';
+import type { QueueItem, QueueView, TopgradeStep } from '../bindings';
 import { BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
 import { Fold } from '../components/Fold';
 import { Glyph } from '../components/Glyph';
 import { diagnosticText, t } from '../i18n/language';
-import { canAdd, findItem, isPending } from '../queue/queueState';
+import { canAdd, findItem, isPending, stateText } from '../queue/queueState';
 import { STATE_LOOKS } from '../queue/RowState';
 import { useQueue } from '../queue/useQueue';
 import { ToolIcon } from './ToolIcon';
@@ -91,7 +91,7 @@ function ToolRow({ step, state }: { step: TopgradeStep; state: ToolsState }) {
         <ToolIcon name={step.name} />
         <span class="min-w-0 grow">
           <span class="block truncate">{toolName(step)}</span>
-          <Detail step={step} state={item?.state} />
+          <Detail step={step} item={item} />
         </span>
       </button>
     </li>
@@ -99,24 +99,24 @@ function ToolRow({ step, state }: { step: TopgradeStep; state: ToolsState }) {
 }
 
 /** What an update covers, or how the update goes once the tool is in the queue. */
-function Detail({ step, state }: { step: TopgradeStep; state?: ItemState }) {
-  if (!state) {
+function Detail({ step, item }: { step: TopgradeStep; item?: QueueItem }) {
+  if (!item) {
     const text = isReady(step) ? description(step.id) : t(step.status);
     return text ? <span class="block truncate text-xs text-muted">{text}</span> : null;
   }
-  if (state === 'running') {
+  if (item.state === 'running') {
     return (
       <span class="flex items-center gap-1.5 text-xs text-muted">
         <BusyRing />
-        {t('Updating…')}
+        {stateText(item)}
       </span>
     );
   }
-  const { glyph, color, text } = STATE_LOOKS[state];
+  const { glyph, color } = STATE_LOOKS[item.state];
   return (
     <span class={`flex items-center gap-1.5 text-xs ${color}`}>
-      {state !== 'waiting' && <Glyph name={glyph} size={12} />}
-      {text()}
+      {item.state !== 'waiting' && <Glyph name={glyph} size={12} />}
+      {stateText(item)}
     </span>
   );
 }

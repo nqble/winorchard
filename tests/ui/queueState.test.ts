@@ -12,6 +12,7 @@ import {
   newer,
   queueNeedsAttention,
   settledAndGone,
+  stateText,
 } from '../../ui/queue/queueState.ts';
 
 function item(name: string, state: QueueItem['state'], action: QueueItem['action'] = 'update'): QueueItem {
@@ -119,4 +120,14 @@ test('tools count along with apps in the card', () => {
   assert.equal(describe(view(item('Git', 'done'), tool('Scoop', 'done'))).title, '2 done');
   assert.equal(describe(view(tool('Scoop', 'done'))).title, 'Scoop is updated');
   assert.equal(describe(view(tool('Scoop', 'failed'), tool('npm', 'failed'))).title, '2 failed');
+});
+
+test('a list says what happens to the app, not always that it is updated', () => {
+  assert.equal(stateText(item('Git', 'running')), 'Updating…');
+  assert.equal(stateText(item('Git', 'running', 'uninstall')), 'Uninstalling…');
+  assert.equal(stateText(item('Git', 'done', 'uninstall')), 'Uninstalled');
+  assert.equal(stateText(item('Git', 'done', 'install')), 'Installed');
+  assert.equal(stateText(item('Git', 'waiting', 'uninstall')), 'Waiting');
+  assert.equal(stateText(item('Git', 'restart')), 'Restart needed');
+  assert.equal(stateText(item('Git', 'failed')), 'Failed');
 });

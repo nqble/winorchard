@@ -14,8 +14,7 @@ import { Glyph } from '../components/Glyph';
 import { diagnosticText, t } from '../i18n/language';
 import { isTool } from '../tools/tools';
 import { ToolIcon } from '../tools/ToolIcon';
-import { ACTION_TEXTS } from './actionTexts';
-import { groupItems } from './queueState';
+import { groupItems, stateText } from './queueState';
 import { useQueue } from './useQueue';
 
 const TEXT = {
@@ -25,9 +24,6 @@ const TEXT = {
   done: (n: number) => t('{0} done', n),
   get declined() {
     return t('You said No to the Windows prompt, so each app that needs it asks on its own.');
-  },
-  get restart() {
-    return t('Restart needed');
   },
   get showLog() {
     return t('Show log');
@@ -105,7 +101,11 @@ function Row({ item, icon, button, onShowTool }: RowProps) {
         </p>
         {text && <p class={`text-xs ${look}`}>{text}</p>}
         {item.state === 'failed' && isTool(item.pkg) && (
-          <button type="button" class="text-xs text-accent hover:underline" onClick={() => onShowTool(id)}>
+          <button
+            type="button"
+            class="flex h-6 items-center text-xs text-accent hover:underline"
+            onClick={() => onShowTool(id)}
+          >
             {TEXT.showLog}
           </button>
         )}
@@ -116,9 +116,9 @@ function Row({ item, icon, button, onShowTool }: RowProps) {
 }
 
 /** How an app ended; a waiting one says nothing, because the line above it already does. */
-function result({ action, state, message }: QueueItem): { text: string; look: string } {
-  if (state === 'failed') return { text: diagnosticText(message), look: 'text-critical select-text' };
-  if (state === 'restart') return { text: TEXT.restart, look: 'text-caution' };
-  if (state === 'done') return { text: ACTION_TEXTS[action].doneRow(), look: 'text-success' };
+function result(item: QueueItem): { text: string; look: string } {
+  if (item.state === 'failed') return { text: diagnosticText(item.message), look: 'text-critical select-text' };
+  if (item.state === 'restart') return { text: stateText(item), look: 'text-caution' };
+  if (item.state === 'done') return { text: stateText(item), look: 'text-success' };
   return { text: '', look: '' };
 }

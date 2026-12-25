@@ -3,14 +3,18 @@
  * list is the one each check for updates saves (`useInstalledApps`), so it opens at once. Apps winget's catalog doesn't
  * have are listed too; there is less to say about them.
  */
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Package } from '../api/client';
 import { useInstalledApps, useInstalledIcons, usePackageDetails, useUpdates } from '../api/queries';
 import { AppHeader } from '../components/AppHeader';
 import { AppRow } from '../components/AppRow';
 import { BusyRing } from '../components/Busy';
+import { catchFocus } from '../components/focus';
 import { Glyph } from '../components/Glyph';
 import { t } from '../i18n/language';
+import { findItem } from '../queue/queueState';
+import { RowState } from '../queue/RowState';
+import { useQueue } from '../queue/useQueue';
 import { DetailsCard } from '../updates/UpdateDetail';
 import { versionText } from '../updates/versions';
 import { InstalledAction } from './InstalledAction';
@@ -76,6 +80,7 @@ type InstalledState = ReturnType<typeof useInstalled>;
 
 export function InstalledList({ state }: { state: InstalledState }) {
   const { typed, setTyped, listed, selected, setSelectedId, icons } = state;
+  const { queue } = useQueue();
   return (
     <section class="flex min-h-0 grow flex-col">
       <div class="px-3 py-2">
@@ -90,17 +95,22 @@ export function InstalledList({ state }: { state: InstalledState }) {
       </div>
       <ListStatus state={state} />
       <ul class="min-h-0 grow overflow-y-auto px-1 pb-2" aria-label={TEXT.listLabel}>
-        {listed.map((pkg) => (
-          <li key={pkg.id} class="py-[2px]">
-            <AppRow
-              pkg={pkg}
-              icon={icons?.[pkg.id.toLowerCase()]}
-              detail={versionText(pkg.version)}
-              selected={pkg.id === selected?.id}
-              onSelect={() => setSelectedId(pkg.id)}
-            />
-          </li>
-        ))}
+        {listed.map((pkg) => {
+          const item = findItem(queue, pkg);
+          return (
+            <li key={pkg.id} class="py-[2px]">
+              <AppRow
+                pkg={pkg}
+                icon={icons?.[pkg.id.toLowerCase()]}
+                detail={versionText(pkg.version)}
+                selected={pkg.id === selected?.id}
+                onSelect={() => setSelectedId(pkg.id)}
+              >
+                {item && <RowState item={item} />}
+              </AppRow>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -156,8 +166,16 @@ function OtherApp({ pkg, icon }: { pkg: Package; icon?: string }) {
 }
 
 function Removed({ app }: { app: Package }) {
+  const message = useRef<HTMLParagraphElement>(null);
+  // It takes the place of the app's page, which may have had the focus.
+  useEffect(() => catchFocus(message.current), []);
   return (
-    <p role="status" class="motion-rise m-auto flex items-center gap-2 p-6 text-success">
+    <p
+      ref={message}
+      tabIndex={-1}
+      role="status"
+      class="motion-rise outline-none m-auto flex items-center gap-2 p-6 text-success"
+    >
       <Glyph name="check" size={14} />
       {t('{0} is uninstalled', app.name)}
     </p>

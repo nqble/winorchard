@@ -9,9 +9,9 @@ type Texts = {
   /** The card's title while it runs, and when it was the only app. */
   runningTitle: (name: string) => string;
   doneTitle: (name: string) => string;
-  /** In the card's list. */
+  /** In the lists. */
   doneRow: () => string;
-  /** On the app's own page: the button while it runs, and the result below it. */
+  /** In the lists and on the app's own page while it runs, and the result on that page. */
   running: () => string;
   done: () => string;
 };

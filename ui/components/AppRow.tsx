@@ -25,7 +25,9 @@ export function AppRow({ pkg, icon, detail, selected, onSelect, children }: Prop
       {selected && <span class="motion-grow-y absolute left-0 h-4 w-[3px] rounded-full bg-accent" />}
       <AppIcon name={pkg.name} id={pkg.id} icon={icon} />
       <span class="min-w-0 grow">
-        <span class="block truncate">{pkg.name}</span>
+        <span class="block truncate" title={pkg.name}>
+          {pkg.name}
+        </span>
         <span class="block truncate text-xs text-muted">{detail}</span>
       </span>
       {children}
