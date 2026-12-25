@@ -9,7 +9,7 @@ import {
   savedShortcuts,
   visibleUpdate,
 } from '../../ui/settings/preferences.ts';
-import { toggled } from '../../ui/system/stepLook.ts';
+import { withTool } from '../../ui/tools/tools.ts';
 
 const pkg = { name: 'Example', id: 'Example.App', source: 'winget', version: '1', available: '2' };
 
@@ -43,12 +43,14 @@ test('new apps keep their shortcuts, without a question, unless that was changed
   assert.equal(readPreferences().askShortcuts, true);
 });
 
-test('a tool switched off on the System tab is still off after the window closed', () => {
+test('the tools "Update all" leaves out are remembered after the window closed', () => {
   let stored = '{}';
   const storage = { getItem: () => stored, setItem: (_key: string, value: string) => (stored = value) };
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
   assert.deepEqual(readPreferences().toolsOff, [], 'settings saved before it existed');
-  savePreferences({ ...readPreferences(), toolsOff: toggled([], 'tailscale') });
-  assert.deepEqual(readPreferences().toolsOff, ['tailscale']);
-  assert.deepEqual(toggled(['scoop', 'tailscale'], 'tailscale'), ['scoop']);
+  assert.deepEqual(readPreferences().toolsOn, []);
+  const choices = withTool(withTool(readPreferences(), 'scoop', false), 'tailscale', true);
+  savePreferences({ ...readPreferences(), ...choices });
+  assert.deepEqual(readPreferences().toolsOff, ['scoop']);
+  assert.deepEqual(readPreferences().toolsOn, ['tailscale']);
 });

@@ -28,10 +28,11 @@ import {
 import { QuitPrompt } from './shell/QuitPrompt';
 import { TabStrip, type Tab } from './shell/TabStrip';
 import { useBackground } from './shell/useBackground';
-import { toggled } from './system/stepLook';
-import { SystemDetail, SystemList, useSystem } from './system/System';
-import { useToolRuns } from './system/useToolRuns';
 import { TitleBar } from './shell/TitleBar';
+import { ToolDetail } from './tools/ToolDetail';
+import { ToolList } from './tools/ToolList';
+import { withTool } from './tools/tools';
+import { useTools } from './tools/useTools';
 import { clickSelection, EMPTY_SELECTION, keepListed, type Modifiers, type Selection } from './updates/selection';
 import { SelectionView } from './updates/SelectionView';
 import { UpdateDetail } from './updates/UpdateDetail';
@@ -42,11 +43,7 @@ const LIST_WIDTH = 360;
 
 export function App() {
   const { queue, add, stop, clearFinished } = useQueue();
-  // Topgrade and the queue both run installers, so each waits for the other to end.
-  const toolRuns = useToolRuns();
-  const acting = toolRuns.running;
-  const busy = queue.running || acting;
-  const appUpdate = useAppUpdate(busy);
+  const appUpdate = useAppUpdate(queue.running);
   const startupUpdater = useState(() => readPreferences().checkAppUpdates)[0];
   const notes = useReleaseNotes(useState(hasSavedPreferences)[0]);
   const [tab, setTab] = useState<Tab>('updates');
@@ -56,8 +53,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [preferences, setPreferences] = useState(readPreferences);
   setLanguage(preferences.language);
-  const system = useSystem(tab === 'system' && preferences.showSystemTab && !settingsOpen, preferences.toolsOff, (id) =>
-    setPreferences((current) => ({ ...current, toolsOff: toggled(current.toolsOff, id) })),
+  const tools = useTools(tab === 'tools' && !settingsOpen, preferences, (id, included) =>
+    setPreferences((current) => ({ ...current, ...withTool(current, id, included) })),
   );
   const packages = useMemo(
     () => (updates.data ?? []).filter((pkg) => visibleUpdate(pkg, preferences)),
@@ -83,7 +80,7 @@ export function App() {
   }, [preferences.theme]);
 
   useEffect(() => {
-    if (!preferences.showSystemTab && tab === 'system') setTab('updates');
+    if (!preferences.showSystemTab && tab === 'tools') setTab('updates');
   }, [preferences.showSystemTab, tab]);
 
   useEffect(() => {
@@ -98,11 +95,9 @@ export function App() {
     const resetSelections = () => {
       discover.setSelected(null);
       installed.setSelectedId(null);
-      system.setSelected(null);
-      system.setConfirm([]);
+      tools.select(null);
       setSelection(EMPTY_SELECTION);
       clearFinished();
-      void commands.clearToolRuns();
     };
     window.addEventListener('winorchard:sample-mode', resetSelections);
     return () => window.removeEventListener('winorchard:sample-mode', resetSelections);
@@ -132,11 +127,15 @@ export function App() {
   };
 
   const selected = packages.filter((p) => selection.ids.includes(p.id));
-  const quitPrompt = useBackground(queue, toolRuns, appUpdate.active, preferences.language, () => {
+  const quitPrompt = useBackground(queue, appUpdate.active, preferences.language, () => {
     appUpdate.cancel();
     if (queue.running) stop();
-    if (toolRuns.running) void commands.stopAfterTool();
   });
+  const showTool = (id: string) => {
+    setSettingsOpen(false);
+    setTab('tools');
+    tools.select(id);
+  };
   // A question about quitting comes first; the notes return after it.
   const notesOpen = notes.open && !quitPrompt;
 
@@ -157,7 +156,7 @@ export function App() {
           <Settings
             appUpdate={appUpdate}
             onShowNotes={notes.show}
-            busy={busy}
+            busy={queue.running}
             preferences={preferences}
             onChange={setPreferences}
             onClose={() => setSettingsOpen(false)}
@@ -168,8 +167,8 @@ export function App() {
           style={{ gridTemplateColumns: `${LIST_WIDTH}px 1fr` }}
         >
           <aside class="flex min-h-0 flex-col">
-            <TabStrip current={tab} onChange={setTab} showSystem={preferences.showSystemTab} />
-            {tab === 'system' && <SystemList state={system} busy={busy} />}
+            <TabStrip current={tab} onChange={setTab} showTools={preferences.showSystemTab} />
+            {tab === 'tools' && <ToolList state={tools} />}
             {tab === 'installed' && <InstalledList state={installed} />}
             {tab === 'discover' && <DiscoverList state={discover} />}
             {tab === 'updates' ? (
@@ -179,22 +178,21 @@ export function App() {
                 selectedIds={selection.ids}
                 onClick={select}
                 onUpdateAll={(all) => add(all, 'update')}
-                busy={acting}
               />
             ) : null}
           </aside>
           <main class="flex min-h-0 flex-col overflow-y-auto rounded-tl-card border-t border-l border-line bg-layer">
-            {tab === 'system' && <SystemDetail state={system} busy={busy} />}
-            {tab === 'installed' && <InstalledDetail state={installed} busy={acting} />}
-            {tab === 'discover' && <DiscoverDetail state={discover} busy={acting} />}
+            {tab === 'tools' && <ToolDetail state={tools} />}
+            {tab === 'installed' && <InstalledDetail state={installed} />}
+            {tab === 'discover' && <DiscoverDetail state={discover} />}
             {tab === 'updates' &&
               (selected.length > 1 ? (
-                <SelectionView selected={selected} icons={icons} interrupted={interrupted} busy={acting} />
+                <SelectionView selected={selected} icons={icons} interrupted={interrupted} />
               ) : (
                 <UpdateDetail
                   pkg={selected[0] ?? null}
                   icon={icons?.[selected[0]?.id.toLowerCase()]}
-                  busy={acting}
+
                   onSkip={(pkg) => {
                     if (pkg.available)
                       setPreferences((current) => ({
@@ -213,7 +211,7 @@ export function App() {
             <QueueSpace />
           </main>
         </div>
-        <QueueCard />
+        <QueueCard onShowTool={showTool} />
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ export type Preferences = {
   checkOnLaunch: boolean;
   elevateBatches: boolean;
   showUnknownVersions: boolean;
+  /** The Tools tab, which was named System until 1.1.0. */
   showSystemTab: boolean;
   checkAppUpdates: boolean;
   /** What apps installed here may add (`desktopShortcuts` counts for updates too); the suggestion when `askShortcuts` is on. */
@@ -19,8 +20,9 @@ export type Preferences = {
   developerMode: boolean;
   skipped: Record<string, string>;
   selfUpdating: string[];
-  /** Topgrade's ids of the tools switched off on the System tab. */
+  /** Topgrade's ids of tools "Update all" leaves out, and of those it includes though they start left out (tools/tools.ts). */
   toolsOff: string[];
+  toolsOn: string[];
 };
 
 const STORAGE_KEY = 'winorchard.preferences.v1';
@@ -39,6 +41,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   skipped: {},
   selfUpdating: [],
   toolsOff: [],
+  toolsOn: [],
 };
 
 export function packageKey(pkg: Pick<Package, 'source' | 'id'>): string {
@@ -74,6 +77,7 @@ export function readPreferences(): Preferences {
       skipped: stored.skipped && typeof stored.skipped === 'object' ? stored.skipped : {},
       selfUpdating: Array.isArray(stored.selfUpdating) ? stored.selfUpdating : [],
       toolsOff: Array.isArray(stored.toolsOff) ? stored.toolsOff : [],
+      toolsOn: Array.isArray(stored.toolsOn) ? stored.toolsOn : [],
     };
   } catch {
     return DEFAULT_PREFERENCES;

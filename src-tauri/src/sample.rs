@@ -1,4 +1,4 @@
-//! Sample mode, for trying the screens without touching the PC: made-up apps and System tab tools, and actions that
+//! Sample mode, for trying the screens without touching the PC: made-up apps and tools, and actions that
 //! only pretend (optionally failing, to see error states). It is switched on in Settings > Developer (shown by
 //! "Developer mode") or with the `--sample` argument; the commands check `Sample::active` before doing real work.
 //! Tauri manages one `Sample` for the whole app (see `main.rs`).
@@ -18,14 +18,14 @@ use crate::winget::{Action, Outcome, Package};
 /// Every sample app's id starts like this, so a sample app is never passed to winget even with sample mode off.
 const SAMPLE_ID_PREFIX: &str = "WinOrchard.Sample.";
 
-/// How long a pretend tool, update or install "runs": long enough to see the progress and to try "Stop after this step".
+/// How long a pretend tool, update or install "runs": long enough to see the progress and to try stopping.
 pub const RUN_TIME: Duration = Duration::from_millis(1500);
 /// How often a pretend tool prints something while it runs.
 const TOOL_STEPS: u32 = 15;
 
 type Tool = (&'static str, Option<&'static str>, &'static str, &'static str);
 
-/// The made-up System tab tools: name, id, state and the command a preview shows. One of each state, so every look
+/// The made-up tools of the Tools tab: name, id, state and the command a preview shows. One of each state, so every look
 /// can be tried. The ids are Topgrade's own shape, but sample mode never starts Topgrade.
 const TOOLS: [Tool; 6] = [
     ("Scoop (sample)", Some("sample_scoop"), READY, "scoop update *"),
@@ -142,13 +142,6 @@ impl Sample {
             success: true,
             output: (*command).to_owned(),
         })
-    }
-
-    /// The ready tools among `ids`, with their names.
-    pub fn chosen_tools(&self, ids: &[String]) -> Result<Vec<(String, String)>, String> {
-        ids.iter()
-            .map(|id| ready_tool(id).map(|(name, _, _, _)| (id.clone(), (*name).to_owned())))
-            .collect()
     }
 
     /// Pretends to run one tool, printing as a real one does. `write` and `beat`: see `topgrade::process::follow`.
@@ -324,7 +317,7 @@ mod tests {
     #[test]
     fn only_ready_sample_tools_run() {
         let sample = Sample::default();
-        assert!(sample.chosen_tools(&["sample_containers".into()]).is_err());
+        assert!(run(&sample, "sample_containers").0.is_err());
         assert!(run(&sample, "scoop").0.is_err(), "a real tool's id is refused");
     }
 

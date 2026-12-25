@@ -18,6 +18,7 @@ use tauri_specta::Event;
 
 use crate::sample::{self, Sample};
 use crate::shortcuts::{Before, Shortcuts};
+use crate::topgrade::{self, logs::ToolLogs};
 use crate::winget::{self, Action, Outcome, Package, cache, errors};
 use crate::{debug, elevated, icons, in_use};
 use admin::Admin;
@@ -45,6 +46,13 @@ pub struct QueueItem {
     elevate: bool,
     /// What the app may add; of an update, only `desktop` counts. Sent to the window so trying again keeps the choice.
     pub shortcuts: Shortcuts,
+}
+
+impl QueueItem {
+    /// A command-line tool, updated through Topgrade, instead of an app.
+    fn is_tool(&self) -> bool {
+        self.pkg.source == topgrade::SOURCE
+    }
 }
 
 /// The whole queue, as the window shows it.
@@ -139,12 +147,12 @@ impl QueueView {
         };
     }
 
-    /// The updates a cut-off queue would have to carry on with. Installs aren't offered again: they aren't in the
-    /// list of updates the window offers them from. Uninstalling never is: only a person starts that.
+    /// The updates a cut-off queue would have to carry on with. Installs and tools aren't offered again: they aren't in
+    /// the list of updates the window offers them from. Uninstalling never is: only a person starts that.
     fn unfinished_updates(&self) -> Vec<pending::PendingApp> {
         self.items
             .iter()
-            .filter(|item| item.action == Action::Update)
+            .filter(|item| item.action == Action::Update && !item.is_tool())
             .filter(|item| matches!(item.state, ItemState::Waiting | ItemState::Running))
             .map(|item| pending::PendingApp {
                 id: item.pkg.id.clone(),
@@ -215,7 +223,9 @@ impl Queue {
             if !self.begin(app, &next) {
                 continue;
             }
-            let outcome = if pretend {
+            let outcome = if next.is_tool() {
+                app.state::<Arc<ToolLogs>>().update(app, &next.pkg.id)
+            } else if pretend {
                 std::thread::sleep(sample::RUN_TIME);
                 app.state::<Sample>().action(&next.pkg.id, next.action)
             } else {
@@ -432,6 +442,11 @@ mod tests {
         let mut view = QueueView::default();
         add(&mut view, &["A.A", "B.B", "C.C"]);
         view.add(vec![package("D.D")], Action::Install, true, BOTH);
+        let tool = Package {
+            source: topgrade::SOURCE.into(),
+            ..package("scoop")
+        };
+        view.add(vec![tool], Action::Update, true, BOTH);
         run_next(&mut view, true);
         view.items[1].state = ItemState::Running;
         let left: Vec<String> = view.unfinished_updates().into_iter().map(|app| app.id).collect();

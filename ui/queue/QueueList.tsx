@@ -4,14 +4,16 @@
  * is in the card's title. The card around it is in `QueueCard.tsx`.
  */
 import type { ComponentChildren } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 import { useInstalledIcons } from '../api/queries';
 import type { QueueItem, QueueView } from '../bindings';
 import { AppIcon } from '../components/AppIcon';
 import { Button } from '../components/Button';
+import { Fold } from '../components/Fold';
 import { Glyph } from '../components/Glyph';
 import { diagnosticText, t } from '../i18n/language';
-import { useToolRuns } from '../system/useToolRuns';
+import { isTool } from '../tools/tools';
+import { ToolIcon } from '../tools/ToolIcon';
 import { ACTION_TEXTS } from './actionTexts';
 import { groupItems } from './queueState';
 import { useQueue } from './useQueue';
@@ -27,17 +29,14 @@ const TEXT = {
   get restart() {
     return t('Restart needed');
   },
+  get showLog() {
+    return t('Show log');
+  },
 };
 
-/** Topgrade runs installers too, so nothing new starts beside it. */
-export function useTopgradeRuns(): boolean {
-  return useToolRuns().running;
-}
-
-export function QueueList({ queue }: { queue: QueueView }) {
+export function QueueList({ queue, onShowTool }: { queue: QueueView; onShowTool: (id: string) => void }) {
   const { remove, retry } = useQueue();
-  const icons = useInstalledIcons(queue.items.map((item) => item.pkg)).data;
-  const blocked = useTopgradeRuns();
+  const icons = useInstalledIcons(queue.items.map((item) => item.pkg).filter((pkg) => !isTool(pkg))).data;
   const list = useRef<HTMLDivElement>(null);
   const { attention, waiting, done } = groupItems(queue);
 
@@ -52,6 +51,7 @@ export function QueueList({ queue }: { queue: QueueView }) {
       item={item}
       icon={icons?.[item.pkg.id.toLowerCase()]}
       button={button}
+      onShowTool={onShowTool}
     />
   );
   return (
@@ -62,13 +62,7 @@ export function QueueList({ queue }: { queue: QueueView }) {
           row(
             item,
             item.state === 'failed' && (
-              <Button
-                square
-                variant="link"
-                label={TEXT.retry(item.pkg.name)}
-                disabled={blocked}
-                onClick={() => act(() => retry([item]))}
-              >
+              <Button square variant="link" label={TEXT.retry(item.pkg.name)} onClick={() => act(() => retry([item]))}>
                 <Glyph name="refresh" />
               </Button>
             ),
@@ -97,39 +91,24 @@ export function QueueList({ queue }: { queue: QueueView }) {
   );
 }
 
-/** One line that opens into its apps. */
-function Fold({ title, hidden, children }: { title: string; hidden: boolean; children: ComponentChildren }) {
-  const [open, setOpen] = useState(false);
-  if (hidden) return null;
-  return (
-    <section>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        class="flex h-9 w-full items-center gap-3 px-4 text-left -outline-offset-2 hover:bg-subtle-hover"
-      >
-        <span class="flex w-6 shrink-0 justify-center text-muted">
-          <Glyph name={open ? 'down' : 'right'} size={12} />
-        </span>
-        {title}
-      </button>
-      {open && <ul>{children}</ul>}
-    </section>
-  );
-}
+type RowProps = { item: QueueItem; icon?: string; button?: ComponentChildren; onShowTool: (id: string) => void };
 
-function Row({ item, icon, button }: { item: QueueItem; icon?: string; button?: ComponentChildren }) {
+function Row({ item, icon, button, onShowTool }: RowProps) {
   const { name, id } = item.pkg;
   const { text, look } = result(item);
   return (
     <li class="flex min-h-11 items-center gap-3 py-1.5 pr-2 pl-4">
-      <AppIcon name={name} id={id} size={24} icon={icon} />
+      {isTool(item.pkg) ? <ToolIcon name={name} size={24} /> : <AppIcon name={name} id={id} size={24} icon={icon} />}
       <div class="min-w-0 grow">
         <p class="truncate" title={name}>
           {name}
         </p>
         {text && <p class={`text-xs ${look}`}>{text}</p>}
+        {item.state === 'failed' && isTool(item.pkg) && (
+          <button type="button" class="text-xs text-accent hover:underline" onClick={() => onShowTool(id)}>
+            {TEXT.showLog}
+          </button>
+        )}
       </div>
       {button}
     </li>

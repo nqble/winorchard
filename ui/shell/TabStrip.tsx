@@ -1,9 +1,9 @@
 /**
- * The tabs above the list (Updates, Installed, Discover, System), drawn like WinUI's SelectorBar: plain text, with a short
+ * The tabs above the list (Updates, Installed, Discover, Tools), drawn like WinUI's SelectorBar: plain text, with a short
  * accent bar under the selected one. Arrow keys move between tabs, as they do in WinUI.
  */
 import { t } from '../i18n/language';
-export type Tab = 'updates' | 'installed' | 'discover' | 'system';
+export type Tab = 'updates' | 'installed' | 'discover' | 'tools';
 
 const TEXT: Record<Tab, string> = {
   get updates() {
@@ -15,23 +15,23 @@ const TEXT: Record<Tab, string> = {
   get discover() {
     return t('Discover');
   },
-  get system() {
-    return t('System');
+  get tools() {
+    return t('Tools');
   },
 };
 
-const TABS: Tab[] = ['updates', 'installed', 'discover', 'system'];
+const TABS: Tab[] = ['updates', 'installed', 'discover', 'tools'];
 
 export function TabStrip({
   current,
   onChange,
-  showSystem,
+  showTools,
 }: {
   current: Tab;
   onChange: (tab: Tab) => void;
-  showSystem: boolean;
+  showTools: boolean;
 }) {
-  const tabs = showSystem ? TABS : TABS.filter((tab) => tab !== 'system');
+  const tabs = showTools ? TABS : TABS.filter((tab) => tab !== 'tools');
   const moveBy = (step: number) => {
     const next = tabs[(tabs.indexOf(current) + step + tabs.length) % tabs.length];
     onChange(next);

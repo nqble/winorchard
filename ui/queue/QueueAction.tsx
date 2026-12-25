@@ -28,13 +28,11 @@ type Props = {
   action: Action;
   text: string;
   label?: string;
-  /** Something that can't run beside it is going on. */
-  busy: boolean;
   /** More buttons beside the main one. */
   children?: ComponentChildren;
 };
 
-export function QueueAction({ pkg, action, text, label, busy, children }: Props) {
+export function QueueAction({ pkg, action, text, label, children }: Props) {
   const { queue, add } = useQueue();
   const [asking, setAsking] = useState(false);
   const buttons = useRef<HTMLDivElement>(null);
@@ -76,7 +74,7 @@ export function QueueAction({ pkg, action, text, label, busy, children }: Props)
           variant="accent"
           minWidth={120}
           label={canStart ? label : undefined}
-          disabled={busy || !canStart}
+          disabled={!canStart}
           onClick={start}
         >
           {buttonText}

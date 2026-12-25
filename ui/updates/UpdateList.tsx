@@ -10,8 +10,9 @@ import { useUpdates } from '../api/queries';
 import { AppIcon } from '../components/AppIcon';
 import { BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
-import { Glyph, type GlyphName } from '../components/Glyph';
+import { Glyph } from '../components/Glyph';
 import { canAdd, findItem } from '../queue/queueState';
+import { RowState } from '../queue/RowState';
 import { useQueue } from '../queue/useQueue';
 import { useListMotion } from '../motion/useListMotion';
 import type { Modifiers } from './selection';
@@ -45,10 +46,9 @@ type Props = {
   selectedIds: string[];
   onClick: (pkg: Package, keys: Modifiers) => void;
   onUpdateAll: (packages: Package[]) => void;
-  busy: boolean;
 };
 
-export function UpdateList({ packages, icons, selectedIds, onClick, onUpdateAll, busy }: Props) {
+export function UpdateList({ packages, icons, selectedIds, onClick, onUpdateAll }: Props) {
   const updates = useUpdates();
   const { queue } = useQueue();
   // What is in the queue already, or just went through it, isn't added again.
@@ -65,7 +65,7 @@ export function UpdateList({ packages, icons, selectedIds, onClick, onUpdateAll,
         <Button square label={TEXT.refresh} disabled={updates.isFetching} onClick={() => updates.refetch()}>
           <Glyph name="refresh" size={14} />
         </Button>
-        <Button variant="accent" disabled={busy || left.length === 0} onClick={() => onUpdateAll(left)}>
+        <Button variant="accent" disabled={left.length === 0} onClick={() => onUpdateAll(left)}>
           {TEXT.updateAll}
         </Button>
       </div>
@@ -122,31 +122,5 @@ function UpdateRow({ pkg, icon, selected, state, onClick }: RowProps) {
         {state && <RowState state={state} />}
       </button>
     </li>
-  );
-}
-
-const STATE_LOOKS: Record<Exclude<ItemState, 'running'>, { glyph: GlyphName; color: string; text: () => string }> = {
-  waiting: { glyph: 'waiting', color: 'text-muted', text: () => t('Waiting') },
-  done: { glyph: 'check', color: 'text-success', text: () => t('Updated') },
-  restart: { glyph: 'restart', color: 'text-caution', text: () => t('Restart needed') },
-  failed: { glyph: 'caution', color: 'text-critical', text: () => t('Failed') },
-};
-
-/** A small sign of how the app is doing in the queue. */
-function RowState({ state }: { state: ItemState }) {
-  if (state === 'running') {
-    return (
-      <span class="flex shrink-0" title={t('Updating…')}>
-        <BusyRing />
-        <span class="sr-only">{t('Updating…')}</span>
-      </span>
-    );
-  }
-  const { glyph, color, text } = STATE_LOOKS[state];
-  return (
-    <span class={`flex shrink-0 ${color}`} title={text()}>
-      <Glyph name={glyph} size={14} />
-      <span class="sr-only">{text()}</span>
-    </span>
   );
 }

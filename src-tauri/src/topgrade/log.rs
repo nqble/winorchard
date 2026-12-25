@@ -1,6 +1,6 @@
 //! What a tool prints while it runs, as lines the window can show: without color codes, and with a progress bar that
 //! redraws itself kept to its one line. The window gets only what changed since the last time (`LogPart`).
-//! Pure text; `process.rs` reads it from the tool, `runs.rs` sends it on, `ui/system/logParts.ts` puts it together.
+//! Pure text; `process.rs` reads it from the tool, `logs.rs` sends it on, `ui/tools/logParts.ts` puts it together.
 
 use std::collections::VecDeque;
 
@@ -45,6 +45,15 @@ pub struct Log {
 }
 
 impl Log {
+    /// Empties the log for the tool's next run. Its first part tells a window that shows the old one.
+    pub fn start_over(&mut self) {
+        *self = Log {
+            revision: self.revision,
+            changed_from: Some(0),
+            ..Log::default()
+        };
+    }
+
     pub fn write(&mut self, stream: Stream, bytes: &[u8]) {
         let mut unfinished = std::mem::take(&mut self.streams[stream as usize]);
         for byte in bytes {
@@ -230,6 +239,19 @@ mod tests {
         let part = log.next_part().unwrap();
         assert_eq!((part.revision, part.from), (2, 1));
         assert_eq!(part.lines, ["two", "three"]);
+    }
+
+    #[test]
+    fn a_log_that_starts_over_carries_on_counting_its_parts() {
+        let mut log = Log::default();
+        log.write(Stream::Output, b"old\nhalf");
+        assert_eq!(log.next_part().unwrap().revision, 1);
+        log.start_over();
+        let part = log.next_part().unwrap();
+        assert_eq!((part.revision, part.first, part.from), (2, 0, 0));
+        assert!(part.lines.is_empty());
+        log.write(Stream::Output, b"new\n");
+        assert_eq!(log.whole().lines, ["new"]);
     }
 
     #[test]

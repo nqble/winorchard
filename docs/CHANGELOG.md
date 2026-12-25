@@ -9,7 +9,8 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
 - **An Installed tab.** It lists every app on your PC, also those that didn't come from winget, with a box to find one.
 - **Uninstall apps** from that tab, one after another in the queue. WinOrchard says beforehand if the app is open or others may need it, and checks afterwards that it is really gone.
-- **Watch tools update.** The System tab shows how each tool is doing, with its output as it comes, and can stop one that hangs.
+- **Tools update like apps.** The System tab is now called Tools. Its tools go through the same queue, together with your apps, and each has a page with its live log. You can stop one that hangs, and try a failed one again.
+- **Choose what "Update all" updates.** Leave a tool out on its page. The Microsoft Store, which updates every Store app at once, and Tailscale, which needs administrator rights, are left out until you include them.
 
 ### 🛠 Improved
 

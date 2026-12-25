@@ -14,7 +14,7 @@ import { canAdd, findItem } from '../queue/queueState';
 import { useQueue } from '../queue/useQueue';
 import { UninstallQuestion } from './UninstallQuestion';
 
-export function InstalledAction({ installed, busy }: { installed: Package; busy: boolean }) {
+export function InstalledAction({ installed }: { installed: Package }) {
   const { queue, add } = useQueue();
   const facts = useUninstallFacts(installed);
   const [asking, setAsking] = useState(false);
@@ -62,7 +62,7 @@ export function InstalledAction({ installed, busy }: { installed: Package; busy:
     <span data-uninstall>
       <Button
         label={t('Uninstall {0}', installed.name)}
-        disabled={busy || facts.isPending || !canAdd(item)}
+        disabled={facts.isPending || !canAdd(item)}
         onClick={() => setAsking(true)}
       >
         {t('Uninstall')}
@@ -78,7 +78,6 @@ export function InstalledAction({ installed, busy }: { installed: Package; busy:
           pkg={installed}
           action="update"
           text={installed.available ? t('Update to {0}', installed.available) : t('Installed')}
-          busy={busy}
         >
           {uninstall}
         </QueueAction>

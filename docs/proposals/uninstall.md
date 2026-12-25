@@ -22,7 +22,7 @@ Released from 1.1.0 on. What lasts becomes a decision in [`docs/decisions/`](../
 | B. A switch above the Updates list  | No new tab                                  | Mixes "what needs doing" with "everything"; easy to miss |
 | C. Only on an app's Discover page   | Least work; the page already says Installed | Apps outside winget's catalog can't be reached           |
 
-Order: **Updates, Installed, Discover, System**. The list is already known: the update check saves every installed app
+Order: **Updates, Installed, Discover, Tools**. The list is already known: the update check saves every installed app
 (`installed-cache.json`), so the tab opens at once and costs no extra winget call.
 
 The list leaves out what isn't an app to a person: Windows' own entries (`SystemComponent`, which winget skips itself), and

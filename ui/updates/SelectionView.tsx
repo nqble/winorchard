@@ -31,11 +31,9 @@ type Props = {
   selected: Package[];
   icons?: Partial<Record<string, string>>;
   interrupted: boolean;
-  /** Something else that can't run beside an update is going on. */
-  busy: boolean;
 };
 
-export function SelectionView({ selected, icons, interrupted, busy }: Props) {
+export function SelectionView({ selected, icons, interrupted }: Props) {
   const { queue, add } = useQueue();
   const left = selected.filter((pkg) => canAdd(findItem(queue, pkg)));
   return (
@@ -48,7 +46,7 @@ export function SelectionView({ selected, icons, interrupted, busy }: Props) {
         </div>
       )}
       <div class="mt-4">
-        <Button variant="accent" disabled={busy || left.length === 0} onClick={() => add(left, 'update')}>
+        <Button variant="accent" disabled={left.length === 0} onClick={() => add(left, 'update')}>
           {TEXT.update(left.length || selected.length)}
         </Button>
       </div>

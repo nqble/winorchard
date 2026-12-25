@@ -118,26 +118,26 @@ function ListStatus({ state }: { state: InstalledState }) {
   );
 }
 
-export function InstalledDetail({ state, busy }: { state: InstalledState; busy: boolean }) {
+export function InstalledDetail({ state }: { state: InstalledState }) {
   const { selected, removed, icons } = state;
   if (!selected && removed) return <Removed app={removed} />;
   if (!selected) return <p class="m-auto p-6 text-center text-muted">{TEXT.choose}</p>;
   const icon = icons?.[selected.id.toLowerCase()];
   // Keyed by app, so one app's result doesn't show on the next.
   return selected.source ? (
-    <CatalogApp key={selected.id} pkg={selected} icon={icon} busy={busy} />
+    <CatalogApp key={selected.id} pkg={selected} icon={icon} />
   ) : (
-    <OtherApp key={selected.id} pkg={selected} icon={icon} busy={busy} />
+    <OtherApp key={selected.id} pkg={selected} icon={icon} />
   );
 }
 
-function CatalogApp({ pkg, icon, busy }: { pkg: Package; icon?: string; busy: boolean }) {
+function CatalogApp({ pkg, icon }: { pkg: Package; icon?: string }) {
   const details = usePackageDetails(pkg);
   return (
     <article class="motion-rise-inside flex flex-col p-8 pt-4">
       <AppHeader pkg={pkg} icon={icon} publisher={details.data?.publisher} />
       <Facts pkg={pkg} source={pkg.source === 'msstore' ? TEXT.store : pkg.source} />
-      <InstalledAction installed={pkg} busy={busy} />
+      <InstalledAction installed={pkg} />
       <h2 class="mt-8 mb-2 font-semibold">{TEXT.details}</h2>
       <DetailsCard pkg={pkg} details={details.data} loading={details.isPending} failed={details.isError} />
     </article>
@@ -145,12 +145,12 @@ function CatalogApp({ pkg, icon, busy }: { pkg: Package; icon?: string; busy: bo
 }
 
 /** Installed without winget, and winget doesn't know it: there are no details and no updates to offer. */
-function OtherApp({ pkg, icon, busy }: { pkg: Package; icon?: string; busy: boolean }) {
+function OtherApp({ pkg, icon }: { pkg: Package; icon?: string }) {
   return (
     <article class="motion-rise-inside flex flex-col p-8 pt-4">
       <AppHeader pkg={pkg} icon={icon} />
       <Facts pkg={pkg} source={TEXT.noSource} />
-      <InstalledAction installed={pkg} busy={busy} />
+      <InstalledAction installed={pkg} />
     </article>
   );
 }

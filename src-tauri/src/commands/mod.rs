@@ -7,7 +7,7 @@ pub mod developer; // Settings > Developer (shown by "Developer mode")
 pub mod icons; // app icons for the lists
 pub mod packages; // updates, search and details
 pub mod queue; // updating and installing, one app at a time
-pub mod system; // the System tab (Topgrade)
+pub mod tools; // the Tools tab (Topgrade)
 pub mod uninstall; // what to know before uninstalling
 
 pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
@@ -27,15 +27,11 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             app::open_data_folder,
             app::log_problem,
             app::write_problem_report,
-            system::topgrade_available,
-            system::topgrade_steps,
-            system::preview_tool,
-            system::update_tools,
-            system::tool_runs,
-            system::tool_log,
-            system::stop_after_tool,
-            system::end_tool,
-            system::clear_tool_runs,
+            tools::topgrade_available,
+            tools::topgrade_steps,
+            tools::preview_tool,
+            tools::tool_log,
+            tools::end_tool,
             uninstall::uninstall_facts,
             uninstall::is_app_open,
             uninstall::open_windows_apps,
@@ -51,8 +47,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         ])
         .events(tauri_specta::collect_events![
             crate::queue::QueueChanged,
-            crate::topgrade::runs::ToolRunsChanged,
-            crate::topgrade::runs::ToolPrinted,
+            crate::topgrade::logs::ToolPrinted,
             crate::background::QuitRequested
         ])
 }

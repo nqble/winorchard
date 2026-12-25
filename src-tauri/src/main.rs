@@ -48,7 +48,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(std::sync::Arc::new(queue::Queue::default()))
         .manage(std::sync::Arc::new(topgrade::Topgrade::default()))
-        .manage(std::sync::Arc::new(topgrade::runs::ToolRuns::default()))
+        .manage(std::sync::Arc::new(topgrade::logs::ToolLogs::default()))
         .manage(sample::Sample::default())
         .manage(background::Background::default())
         .on_window_event(background::on_window_event)

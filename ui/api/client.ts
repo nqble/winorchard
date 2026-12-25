@@ -18,7 +18,6 @@ export const api = {
   topgradeAvailable: () => commands.topgradeAvailable(),
   topgradeSteps: () => unwrap(commands.topgradeSteps()),
   previewTool: (id: string) => unwrap(commands.previewTool(id)),
-  updateTools: (ids: string[]) => unwrap(commands.updateTools(ids)),
   listUpdates: () => unwrap(commands.listUpdates()),
   searchPackages: (query: string) => unwrap(commands.searchPackages(query)),
   installedApps: () => commands.installedApps(),

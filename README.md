@@ -77,15 +77,16 @@ Search the winget catalog and install with one click. Apps you already have say 
   <img src="docs/images/discover-light.png" alt="The Discover tab: search results, with an installed app offering a newer version">
 </picture>
 
-### System
+### Tools
 
 Update your other tools (Scoop, npm, pip, Rust, .NET, WSL and more) through
-[Topgrade](https://github.com/topgrade-rs/topgrade), which WinOrchard can install for you. See what each tool runs before
-it runs, and watch its output while it does.
+[Topgrade](https://github.com/topgrade-rs/topgrade), which WinOrchard can install for you. They go through the same queue
+as your apps. See what each tool runs before it runs, watch its output while it does, and leave out tools you'd rather
+update yourself.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/system-dark.png">
-  <img src="docs/images/system-light.png" alt="The System tab: Topgrade's tools with switches, and the commands the selected one runs">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tools-dark.png">
+  <img src="docs/images/tools-light.png" alt="The Tools tab: the tools found, those left out in one line below them, and the commands the selected one runs">
 </picture>
 
 ### Settings

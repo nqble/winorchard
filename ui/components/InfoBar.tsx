@@ -17,7 +17,7 @@ export function InfoBar({
   severity = 'info',
 }: {
   title: string;
-  message: string;
+  message?: string;
   severity?: Severity;
 }) {
   const look = LOOKS[severity];
@@ -27,7 +27,7 @@ export function InfoBar({
         <Glyph name={look.glyph} size={16} />
       </span>
       <p>
-        <span class="font-semibold">{title}</span> <span class="text-muted">{message}</span>
+        <span class="font-semibold">{title}</span> {message && <span class="text-muted">{message}</span>}
       </p>
     </div>
   );

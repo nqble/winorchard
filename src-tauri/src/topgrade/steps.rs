@@ -12,7 +12,7 @@ use super::words::{self, Verdict};
 /// change Windows) and winget (the Updates tab does that, with the user choosing each app).
 pub const NEVER_RUN: [&str; 4] = ["self_update", "custom_commands", "system", "winget"];
 
-/// The states the System tab shows. Only `READY` steps can be switched on (see `ui/system/stepLook.ts`).
+/// The states the Tools tab knows. Only `READY` steps can be updated (see `ui/tools/tools.ts`).
 pub const READY: &str = "Ready";
 pub const CHECK_FAILED: &str = "Check failed";
 pub const NEEDS_TERMINAL: &str = "Needs a terminal";
@@ -191,6 +191,15 @@ mod tests {
             1
         );
         assert!(from_summary("npm: OK", &known).is_empty());
+    }
+
+    /// Vim, Neovim and voom are three names in Topgrade's report, but one step: it must not run three times.
+    #[test]
+    fn a_step_with_several_names_is_shown_once() {
+        let known = BTreeSet::from(["vim"]);
+        let found = from_summary("―― 12:00:00 - Summary ――\nvim: OK\nNeovim: OK\nvoom: OK", &known);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id.as_deref(), Some("vim"));
     }
 
     #[test]
