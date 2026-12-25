@@ -138,7 +138,11 @@ SmartScreen's warning only means the download isn't signed. An **antivirus detec
 
 ## Roadmap
 
-- Clean up what uninstalled apps leave behind, in the spirit of Pearcleaner ([proposal](docs/proposals/uninstall.md)).
+- Clean up what uninstalled apps leave behind, with Undo, in the spirit of Pearcleaner ([proposal](docs/proposals/uninstall.md)).
+- Say when an install or update makes an app start with Windows, and offer to turn that off.
+- When an update fails, offer the fix, not only the reason.
+
+What WinOrchard won't become, and why: [decision 0005](docs/decisions/0005-updates-and-safe-removal.md).
 
 ## Building from source
 
