@@ -1,16 +1,19 @@
 /**
  * The Installed tab: every app on this PC on the left, with a box to find one, and the selected app on the right. The
  * list is the one each check for updates saves (`useInstalledApps`), so it opens at once. Apps winget's catalog doesn't
- * have are listed too; there is less to say about them.
+ * have are listed too; there is less to say about them. What uninstalled apps left behind is on top (`leftovers/`).
  */
 import { useMemo, useRef, useState } from 'preact/hooks';
+import type { LeftBehind } from '../bindings';
 import type { Package } from '../api/client';
-import { useInstalledApps, useInstalledIcons, usePackageDetails, useUpdates } from '../api/queries';
+import { useInstalledApps, useInstalledIcons, useLeftBehind, usePackageDetails, useUpdates } from '../api/queries';
 import { AppHeader } from '../components/AppHeader';
 import { AppRow } from '../components/AppRow';
 import { BusyRing } from '../components/Busy';
 import { Glyph } from '../components/Glyph';
 import { t } from '../i18n/language';
+import { LeftBehindList, Leftovers } from '../leftovers/Leftovers';
+import { findList } from '../leftovers/leftoverState';
 import { DetailsCard } from '../updates/UpdateDetail';
 import { versionText } from '../updates/versions';
 import { InstalledAction } from './InstalledAction';
@@ -54,13 +57,19 @@ const TEXT = {
 };
 
 const NO_APPS: Package[] = [];
+const NO_LISTS: LeftBehind[] = [];
 
 /** `active`: whether the tab is open. Icons for every app take a moment to read, so they wait until then. */
 export function useInstalled(active: boolean) {
   const [typed, setTyped] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const apps = useInstalledApps().data;
-  const all = useMemo(() => listInstalled(apps?.values() ?? NO_APPS, ''), [apps]);
+  const lists = useLeftBehind(active).data ?? NO_LISTS;
+  // An app with a list is gone, also while the saved list of apps still has it.
+  const all = useMemo(
+    () => listInstalled(apps?.values() ?? NO_APPS, '').filter((app) => !findList(lists, app.id)),
+    [apps, lists],
+  );
   const listed = useMemo(() => listInstalled(all, typed), [all, typed]);
   const icons = useInstalledIcons(active ? all : NO_APPS).data;
   const selected = useMemo(() => (selectedId ? findApp(all, selectedId) : null), [all, selectedId]);
@@ -68,8 +77,9 @@ export function useInstalled(active: boolean) {
   const lastSelected = useRef(selected);
   if (selected) lastSelected.current = selected;
   const last = lastSelected.current;
+  const left = selectedId ? findList(lists, selectedId) : null;
   const removed = !selected && selectedId && last && isSameApp(last.id, selectedId) ? last : null;
-  return { typed, setTyped, removed, selected, setSelectedId, all, listed, icons };
+  return { typed, setTyped, lists, left, removed, selected, setSelectedId, all, listed, icons };
 }
 
 type InstalledState = ReturnType<typeof useInstalled>;
@@ -88,20 +98,27 @@ export function InstalledList({ state }: { state: InstalledState }) {
           class="h-8 w-full rounded-control border border-control-line bg-control px-2 text-sm"
         />
       </div>
-      <ListStatus state={state} />
-      <ul class="min-h-0 grow overflow-y-auto px-1 pb-2" aria-label={TEXT.listLabel}>
-        {listed.map((pkg) => (
-          <li key={pkg.id} class="py-[2px]">
-            <AppRow
-              pkg={pkg}
-              icon={icons?.[pkg.id.toLowerCase()]}
-              detail={versionText(pkg.version)}
-              selected={pkg.id === selected?.id}
-              onSelect={() => setSelectedId(pkg.id)}
-            />
-          </li>
-        ))}
-      </ul>
+      <div class="min-h-0 grow overflow-y-auto">
+        <LeftBehindList
+          lists={state.lists.filter((list) => list.items.length > 0)}
+          selected={state.left}
+          onSelect={(app) => setSelectedId(app.id)}
+        />
+        <ListStatus state={state} />
+        <ul class="px-1 pb-2" aria-label={TEXT.listLabel}>
+          {listed.map((pkg) => (
+            <li key={pkg.id} class="py-[2px]">
+              <AppRow
+                pkg={pkg}
+                icon={icons?.[pkg.id.toLowerCase()]}
+                detail={versionText(pkg.version)}
+                selected={pkg.id === selected?.id}
+                onSelect={() => setSelectedId(pkg.id)}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -119,7 +136,8 @@ function ListStatus({ state }: { state: InstalledState }) {
 }
 
 export function InstalledDetail({ state }: { state: InstalledState }) {
-  const { selected, removed, icons } = state;
+  const { selected, left, removed, icons } = state;
+  if (left) return <Leftovers key={left.number} list={left} onClose={() => state.setSelectedId(null)} />;
   if (!selected && removed) return <Removed app={removed} />;
   if (!selected) return <p class="m-auto p-6 text-center text-muted">{TEXT.choose}</p>;
   const icon = icons?.[selected.id.toLowerCase()];

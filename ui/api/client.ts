@@ -22,6 +22,7 @@ export const api = {
   searchPackages: (query: string) => unwrap(commands.searchPackages(query)),
   installedApps: () => commands.installedApps(),
   uninstallFacts: (pkg: Package) => unwrap(commands.uninstallFacts(pkg)),
+  leftBehind: () => unwrap(commands.leftBehind()),
   isAppOpen: (pkg: Package) => unwrap(commands.isAppOpen(pkg)),
   packageDetails: (id: string, source: string) => unwrap(commands.packageDetails(id, source)),
 };

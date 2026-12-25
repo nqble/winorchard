@@ -47,6 +47,7 @@ pub struct Entry {
     pub place: Place,
     pub key: String,
     pub name: String,
+    pub publisher: String,
     pub folder: String,
     pub uninstall: String,
     /// The command that asks nothing and shows no window; many programs have none.
@@ -92,6 +93,7 @@ fn read_entry(place: Place, list: &RegKey, key: String) -> Option<Entry> {
     (!name.is_empty()).then(|| Entry {
         place,
         name,
+        publisher: text("Publisher"),
         folder: text("InstallLocation"),
         uninstall: text("UninstallString"),
         quiet_uninstall: text("QuietUninstallString"),
@@ -153,6 +155,7 @@ pub mod tests {
             place,
             key: key.into(),
             name: name.into(),
+            publisher: String::new(),
             folder: String::new(),
             uninstall: r"C:\App\uninstall.exe".into(),
             quiet_uninstall: String::new(),

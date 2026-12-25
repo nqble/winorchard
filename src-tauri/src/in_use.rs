@@ -29,7 +29,7 @@ pub fn programs_using(name: &str) -> Vec<String> {
     programs_with_files_in(&folders)
 }
 
-fn programs_with_files_in(folders: &[PathBuf]) -> Vec<String> {
+pub fn programs_with_files_in(folders: &[PathBuf]) -> Vec<String> {
     let mut names = BTreeSet::new();
     for process in running_processes() {
         let mut files = loaded_files(process);
@@ -46,7 +46,8 @@ fn programs_with_files_in(folders: &[PathBuf]) -> Vec<String> {
     names.into_iter().collect()
 }
 
-fn is_in(file: &Path, folder: &Path) -> bool {
+/// Whether the file or folder is the folder, or lies in it.
+pub fn is_in(file: &Path, folder: &Path) -> bool {
     lower(file).starts_with(lower(folder))
 }
 
@@ -63,19 +64,20 @@ fn install_folders(name: &str) -> Vec<PathBuf> {
     let entries = entries::all().into_iter();
     entries
         .filter(|entry| per_user::is_same_app(&entry.name, name))
-        .flat_map(|entry| folders_named_by(&entry.folder, &[entry.uninstall, entry.icon]))
+        .flat_map(|entry| folders_named_by(&entry.folder, &[&entry.uninstall, &entry.icon]))
         .collect()
 }
 
-fn folders_named_by(place: &str, files: &[String]) -> Vec<PathBuf> {
-    let folder_of = |text: &String| program_in(text)?.parent().map(Path::to_path_buf);
+/// Only folders that belong to a single app.
+pub fn folders_named_by(place: &str, files: &[&str]) -> Vec<PathBuf> {
+    let folder_of = |text: &&str| program_in(text)?.parent().map(Path::to_path_buf);
     let place = Some(PathBuf::from(place.trim().trim_matches('"')));
     let named = std::iter::once(place).chain(files.iter().map(folder_of));
     named.flatten().filter(|folder| belongs_to_one_app(folder)).collect()
 }
 
 /// The program in a command line like `"C:\App\Uninstall App.exe" /user` or an icon like `C:\App\app.exe,0`.
-fn program_in(text: &str) -> Option<PathBuf> {
+pub fn program_in(text: &str) -> Option<PathBuf> {
     let end = text.to_ascii_lowercase().find(".exe")? + ".exe".len();
     Some(PathBuf::from(text.get(..end)?.trim_start_matches(['"', ' '])))
 }
@@ -203,8 +205,8 @@ mod tests {
     #[test]
     fn the_folder_comes_from_whatever_the_uninstall_entry_names() {
         let files = [
-            r#""C:\Program Files\App One\Uninstall App.exe" /currentuser"#.to_string(),
-            r"C:\Program Files\App One\bin\app.exe,0".to_string(),
+            r#""C:\Program Files\App One\Uninstall App.exe" /currentuser"#,
+            r"C:\Program Files\App One\bin\app.exe,0",
         ];
         let folders = folders_named_by(r#""D:\Games\Apps\One\""#, &files);
         let expected = [
@@ -218,9 +220,9 @@ mod tests {
     #[test]
     fn folders_that_hold_other_apps_too_are_left_out() {
         let files = [
-            "MsiExec.exe /X{1234}".to_string(),
-            r"C:\Windows\System32\setup\uninstall.exe".to_string(),
-            r"C:\Program Files\uninstall.exe".to_string(),
+            "MsiExec.exe /X{1234}",
+            r"C:\Windows\System32\setup\uninstall.exe",
+            r"C:\Program Files\uninstall.exe",
         ];
         assert!(folders_named_by("", &files).is_empty());
         assert!(folders_named_by(r"C:\Program Files", &[]).is_empty());

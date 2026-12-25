@@ -2,8 +2,8 @@
  * Data the window shows, through TanStack Query: it caches results, tracks loading and errors, and refreshes what
  * an action made stale. Updating and installing go through the queue (queue/useQueue.tsx). One hook per kind of data; screens use only these.
  */
-import { QueryClient, useQuery } from '@tanstack/react-query';
-import { commands } from '../bindings';
+import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { commands, type LeftBehind } from '../bindings';
 import { api, type Package } from './client';
 import { KEEP_LAST_ANSWER, QUERY_DEFAULTS } from './queryDefaults';
 
@@ -13,6 +13,7 @@ const keys = {
   updates: ['updates'] as const,
   details: (pkg: Package) => ['details', pkg.source, pkg.id] as const,
   installed: ['installed'] as const,
+  leftBehind: ['left-behind'] as const,
 };
 
 /**
@@ -70,6 +71,20 @@ export function useInstalledApps() {
 export function useUninstallFacts(pkg: Package) {
   const queryKey = ['uninstall-facts', pkg.id, pkg.version];
   return useQuery({ queryKey, queryFn: () => api.uninstallFacts(pkg), staleTime: Infinity, gcTime: 0, retry: false });
+}
+
+/** What uninstalled apps left behind. Checked again each time the tab opens: any of it may be gone by then. */
+export function useLeftBehind(active: boolean) {
+  return useQuery({ queryKey: keys.leftBehind, queryFn: api.leftBehind, enabled: active, staleTime: 0 });
+}
+
+/** Takes one list off the screen; what is on it stays on the PC. */
+export function useKeepLeftovers() {
+  const client = useQueryClient();
+  return (number: number) => {
+    client.setQueryData<LeftBehind[]>(keys.leftBehind, (lists) => lists?.filter((list) => list.number !== number));
+    void commands.keepLeftovers(number);
+  };
 }
 
 export function useIsAppOpen(pkg: Package) {

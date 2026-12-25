@@ -16,6 +16,7 @@ use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::leftovers::{self, Stayed, lists::Leftovers};
 use crate::sample::{self, Sample};
 use crate::shortcuts::{Before, Shortcuts};
 use crate::topgrade::{self, logs::ToolLogs};
@@ -227,10 +228,20 @@ impl Queue {
                 app.state::<Arc<ToolLogs>>().update(app, &next.pkg.id)
             } else if pretend {
                 std::thread::sleep(sample::RUN_TIME);
-                app.state::<Sample>().action(&next.pkg.id, next.action)
+                let outcome = app.state::<Sample>().action(&next.pkg.id, next.action);
+                if outcome.success {
+                    let stayed = leftovers::samples::of(&next.pkg);
+                    note_leftovers(app, &next, stayed);
+                }
+                outcome
             } else {
                 let before = Before::look(app, next.action, next.shortcuts);
+                let before_uninstall = leftovers::Before::look(&next.pkg, next.action);
                 let outcome = run_one(&next, &mut admin);
+                if outcome.success {
+                    let stayed = before_uninstall.and_then(|before| before.what_stayed(&next.pkg));
+                    note_leftovers(app, &next, stayed);
+                }
                 if let (true, Some(before)) = (outcome.success, before) {
                     shared_shortcuts.extend(before.remove_new());
                 }
@@ -299,6 +310,15 @@ impl Queue {
     fn lock(&self) -> MutexGuard<'_, QueueView> {
         // Nothing here can be left half-changed by a panic, so a poisoned lock is still good.
         self.view.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+/// After an uninstall, what it left; after an install or update the app is there, so nothing of it is left over.
+fn note_leftovers(app: &AppHandle, item: &QueueItem, stayed: Option<Stayed>) {
+    let leftovers = app.state::<Arc<Leftovers>>();
+    leftovers.forget_app(&item.pkg.id);
+    if let (Action::Uninstall, Some(stayed)) = (item.action, stayed) {
+        leftovers.add(&item.pkg, stayed);
     }
 }
 

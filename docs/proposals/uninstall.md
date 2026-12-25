@@ -1,6 +1,6 @@
 # Proposal: uninstall apps and clean up what they leave behind
 
-**Status: approved 2026-12-22, with the answers in section 6.** Built so far: steps 1 to 3 (section 5).
+**Status: approved 2026-12-22, with the answers in section 6.** Built so far: steps 1 to 4 (section 5).
 Released from 1.1.0 on. Changed 2026-12-24 with [decision 0005](../decisions/0005-updates-and-safe-removal.md): startup
 entries and the account's own scheduled tasks come with the first cleanup, and an install folder with files in it can't be
 ticked. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
@@ -350,7 +350,7 @@ places as a parameter: a temporary folder tree and a test key under `HKCU\Softwa
 
 ### Order
 
-Each is one pull request that works by itself. Steps 1 to 3 are built; 4 is next. Sizes include tests: S is under 200 lines, M under 500, L under 900.
+Each is one pull request that works by itself. Steps 1 to 4 are built; 5 is next. Sizes include tests: S is under 200 lines, M under 500, L under 900.
 
 | #   | What                                                                           | Size |
 | --- | ------------------------------------------------------------------------------ | ---- |
@@ -372,6 +372,11 @@ catalog: an MSI for one account and an uninstaller with a window. What that taug
 - Windows lists every MSI under "for everyone". Only `HKCU\Software\Microsoft\Installer\Products` tells whose it is.
 - A No to the prompt comes back as 1603. The real reason (1730) is only in the event log.
 - winget's background service can list a removed MSIX app for hours, so Windows is asked instead (`uninstall/store.rs`).
+
+**Step 4 tried with made-up apps on 2026-12-24:** all six things one app left were found (two folders, a registry key, a
+shortcut, a startup entry, a task) and nothing of its publisher's other app. A folder with someone's own files was shown only as
+the place the app was installed. Until step 5, no row has a tick box, and the page says that everything stays. Looking
+before and after takes 1 to 3 seconds each.
 
 **To prove early, before building on it:** that a folder can be brought back from the Recycle Bin by program, and a scheduled
 task from its export without administrator rights (5).
