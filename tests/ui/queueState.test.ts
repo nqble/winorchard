@@ -8,6 +8,7 @@ import {
   EMPTY_QUEUE,
   endedWell,
   findItem,
+  groupItems,
   newer,
   queueNeedsAttention,
   settledAndGone,
@@ -28,9 +29,12 @@ function queue(running: boolean, ...items: QueueItem[]): QueueView {
   return { ...EMPTY_QUEUE, running, items };
 }
 
-test('while it runs, the card names the app and counts those waiting', () => {
+test('while it runs, the card names the app and counts the finished ones', () => {
   const running = queue(true, item('Git', 'running'), item('OBS', 'waiting'), item('VLC', 'waiting', 'install'));
-  assert.deepEqual(describe(running), { title: 'Updating Git', subtitle: '2 waiting' });
+  assert.deepEqual(describe(running), { title: 'Updating Git', subtitle: '0 of 3 finished' });
+  const later = queue(true, item('Go', 'done'), item('Zed', 'failed'), item('Git', 'running'));
+  assert.equal(describe(later).subtitle, '2 of 3 finished');
+  assert.equal(describe(queue(true, item('Git', 'running'))).subtitle, '', 'nothing to count with one app');
   assert.equal(describe(queue(true, item('VLC', 'running', 'install'))).title, 'Installing VLC');
   assert.equal(describe({ ...running, askingForAdmin: true }).title, 'Waiting for permission…');
 });
@@ -95,4 +99,13 @@ test('an uninstalled app that left the queue leaves the list of updates too', ()
   const gone = item('VLC', 'done', 'uninstall');
   assert.deepEqual(settledAndGone(queue(true, gone), queue(false)), [gone.pkg]);
   assert.deepEqual(settledAndGone(queue(true, item('Git', 'done', 'install')), queue(false)), []);
+});
+
+test('failures come first in the open card, then restarts; the running app is only in the title', () => {
+  const states = ['done', 'restart', 'failed', 'running', 'waiting', 'waiting'] as const;
+  const groups = groupItems(queue(true, ...states.map((state, i) => item(`App${i}`, state))));
+  const names = (items: QueueItem[]) => items.map((entry) => entry.pkg.name);
+  assert.deepEqual(names(groups.attention), ['App2', 'App1']);
+  assert.deepEqual(names(groups.waiting), ['App4', 'App5']);
+  assert.deepEqual(names(groups.done), ['App0']);
 });

@@ -1,19 +1,17 @@
 /**
  * The queue in the bottom right corner: a small card while apps are updated or installed, which opens into the list of
- * them. Closed, only the ring says that something runs; the progress bar is in the open list. It goes by itself when
- * all went well; a failure or a needed restart stays until it is closed. What it says is worked out in `queueState.ts`.
+ * them (`QueueList.tsx`). It never takes more than 45% of the window's height, so the page behind it stays usable. Closed,
+ * only the ring says that something runs; open, a bar shows how far the queue is. It goes by itself when all went well;
+ * a failure or a needed restart stays until it is closed. What it says is worked out in `queueState.ts`.
  */
-import { useIsMutating } from '@tanstack/react-query';
 import { useEffect } from 'preact/hooks';
-import { useInstalledIcons } from '../api/queries';
-import type { QueueItem, QueueView } from '../bindings';
-import { AppIcon } from '../components/AppIcon';
+import type { QueueView } from '../bindings';
 import { BusyBar, BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
 import { Glyph } from '../components/Glyph';
-import { diagnosticText, t } from '../i18n/language';
-import { ACTION_TEXTS } from './actionTexts';
-import { describe, endedWell, withState } from './queueState';
+import { t } from '../i18n/language';
+import { QueueList, useTopgradeRuns } from './QueueList';
+import { describe, endedWell, finishedCount, withState } from './queueState';
 import { useQueue } from './useQueue';
 
 const TEXT = {
@@ -36,19 +34,6 @@ const TEXT = {
     return t('Finishes the current app and removes the rest.');
   },
   retryAll: (n: number) => t('Retry failed ({0})', n),
-  get retry() {
-    return t('Try again');
-  },
-  remove: (name: string) => t('Remove {0} from the queue', name),
-  get declined() {
-    return t('You said No to the Windows prompt, so each app that needs it asks on its own.');
-  },
-  get waiting() {
-    return t('Waiting');
-  },
-  get restart() {
-    return t('Restart needed');
-  },
 };
 
 /** How long "Git is updated" stays on screen. */
@@ -74,10 +59,12 @@ export function QueueCard() {
     <div
       role="region"
       aria-label={TEXT.queue}
-      class={`motion-rise fixed right-4 bottom-4 z-10 flex max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-card border border-control-line bg-dialog shadow-2xl ${expanded ? 'w-90' : 'w-75'}`}
+      class="motion-rise fixed right-4 bottom-4 z-10 flex max-h-[45vh] w-75 flex-col overflow-hidden rounded-card border border-control-line bg-dialog shadow-2xl"
     >
       <Header queue={queue} />
-      {expanded && <List queue={queue} />}
+      {expanded && queue.running && <Progress queue={queue} />}
+      {expanded && <QueueList queue={queue} />}
+      {expanded && <Footer queue={queue} />}
     </div>
   );
 }
@@ -121,95 +108,44 @@ function Header({ queue }: { queue: QueueView }) {
   );
 }
 
-/** Topgrade runs installers too, so nothing new starts beside it. */
-function useTopgradeRuns(): boolean {
-  return useIsMutating() > 0;
+/** How far the queue is. One app alone can't be counted, so its bar only shows that it runs. */
+function Progress({ queue }: { queue: QueueView }) {
+  const total = queue.items.length;
+  if (total === 1) {
+    return (
+      <div class="-mt-4 shrink-0 px-4 pb-3">
+        <BusyBar />
+      </div>
+    );
+  }
+  return (
+    <div aria-hidden="true" class="mx-4 mb-2 h-1 shrink-0 overflow-hidden rounded-full bg-control-line">
+      <div
+        class="h-full w-full origin-left rounded-full bg-accent"
+        style={{ transform: `scaleX(${finishedCount(queue) / total})` }}
+      />
+    </div>
+  );
 }
 
-function List({ queue }: { queue: QueueView }) {
+function Footer({ queue }: { queue: QueueView }) {
   const { stop, retry } = useQueue();
-  const icons = useInstalledIcons(queue.items.map((item) => item.pkg)).data;
+  const blocked = useTopgradeRuns();
   const failed = withState(queue, 'failed');
   const canStop = queue.running && withState(queue, 'waiting').length > 0;
   const canRetryAll = !queue.running && failed.length > 1;
-  const blocked = useTopgradeRuns();
+  if (!canStop && !canRetryAll) return null;
   return (
-    <>
-      {queue.running && queue.adminDeclined && <p class="px-4 pb-2 text-xs text-caution">{TEXT.declined}</p>}
-      <ul class="min-h-0 overflow-y-auto pb-2">
-        {queue.items.map((item) => (
-          <Row key={`${item.pkg.source}/${item.pkg.id}`} item={item} icon={icons?.[item.pkg.id.toLowerCase()]} />
-        ))}
-      </ul>
-      {(canStop || canRetryAll) && (
-        <footer class="flex shrink-0 justify-end border-t border-line px-4 py-2">
-          {canStop && (
-            <Button tooltip={TEXT.stopHint} onClick={stop}>
-              {TEXT.stop}
-            </Button>
-          )}
-          {canRetryAll && (
-            <Button disabled={blocked} onClick={() => retry(failed)}>
-              {TEXT.retryAll(failed.length)}
-            </Button>
-          )}
-        </footer>
-      )}
-    </>
-  );
-}
-
-function Row({ item, icon }: { item: QueueItem; icon?: string }) {
-  const { remove, retry } = useQueue();
-  const blocked = useTopgradeRuns();
-  const { pkg, state } = item;
-  return (
-    <li class="flex items-center gap-3 py-2 pr-2 pl-4">
-      <AppIcon name={pkg.name} id={pkg.id} size={24} icon={icon} />
-      <div class="min-w-0 grow">
-        <p class="truncate">{pkg.name}</p>
-        <p class={`text-xs ${STATE_COLORS[state]} ${state === 'failed' ? 'select-text' : 'truncate'}`}>
-          {stateText(item)}
-        </p>
-        {state === 'running' && (
-          <div class="-mt-2 pr-2">
-            <BusyBar />
-          </div>
-        )}
-      </div>
-      {state === 'waiting' && (
-        <Button square variant="link" label={TEXT.remove(pkg.name)} onClick={() => remove(pkg)}>
-          <Glyph name="failed" size={12} />
+    <footer class="flex shrink-0 justify-end border-t border-line px-4 py-2">
+      {canStop ? (
+        <Button tooltip={TEXT.stopHint} onClick={stop}>
+          {TEXT.stop}
+        </Button>
+      ) : (
+        <Button disabled={blocked} onClick={() => retry(failed)}>
+          {TEXT.retryAll(failed.length)}
         </Button>
       )}
-      {state === 'failed' && (
-        <Button variant="link" disabled={blocked} onClick={() => retry([item])}>
-          {TEXT.retry}
-        </Button>
-      )}
-    </li>
+    </footer>
   );
-}
-
-const STATE_COLORS: Record<QueueItem['state'], string> = {
-  waiting: 'text-muted',
-  running: 'text-muted',
-  done: 'text-success',
-  restart: 'text-caution',
-  failed: 'text-critical',
-};
-
-function stateText({ pkg, action, state, message }: QueueItem): string {
-  switch (state) {
-    case 'waiting':
-      return TEXT.waiting;
-    case 'running':
-      return ACTION_TEXTS[action].runningRow(pkg);
-    case 'done':
-      return ACTION_TEXTS[action].doneRow();
-    case 'restart':
-      return TEXT.restart;
-    case 'failed':
-      return diagnosticText(message);
-  }
 }
