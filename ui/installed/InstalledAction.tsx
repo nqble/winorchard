@@ -6,6 +6,7 @@ import { useRef, useState } from 'preact/hooks';
 import { commands, type Offer, type Package } from '../bindings';
 import { useUninstallFacts } from '../api/queries';
 import { Button } from '../components/Button';
+import { catchFocus } from '../components/focus';
 import { Glyph } from '../components/Glyph';
 import { t } from '../i18n/language';
 import { ACTION_TEXTS } from '../queue/actionTexts';
@@ -15,6 +16,16 @@ import { useQueue } from '../queue/useQueue';
 import { UninstallQuestion } from './UninstallQuestion';
 
 export function InstalledAction({ installed }: { installed: Package }) {
+  // Stays while what is in it changes, so it can hold the focus when the pressed button is gone.
+  const area = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={area} tabIndex={-1} class="outline-none">
+      <Actions installed={installed} onConfirmed={() => requestAnimationFrame(() => catchFocus(area.current))} />
+    </div>
+  );
+}
+
+function Actions({ installed, onConfirmed }: { installed: Package; onConfirmed: () => void }) {
   const { queue, add } = useQueue();
   const facts = useUninstallFacts(installed);
   const [asking, setAsking] = useState(false);
@@ -51,6 +62,7 @@ export function InstalledAction({ installed }: { installed: Package }) {
         onUninstall={() => {
           setAsking(false);
           add([installed], 'uninstall');
+          onConfirmed();
         }}
       />
     );

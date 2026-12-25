@@ -46,6 +46,22 @@ export function withState(queue: QueueView, state: QueueItem['state']): QueueIte
   return queue.items.filter((item) => item.state === state);
 }
 
+/** How an app is doing, in a word or two, for the lists. */
+export function stateText({ action, state }: Pick<QueueItem, 'action' | 'state'>): string {
+  switch (state) {
+    case 'waiting':
+      return t('Waiting');
+    case 'running':
+      return ACTION_TEXTS[action].running();
+    case 'done':
+      return ACTION_TEXTS[action].doneRow();
+    case 'restart':
+      return t('Restart needed');
+    case 'failed':
+      return t('Failed');
+  }
+}
+
 /** Apps the queue is through with, however they ended. */
 export function finishedCount(queue: QueueView): number {
   return queue.items.filter((item) => !isPending(item)).length;

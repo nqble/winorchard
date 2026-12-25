@@ -5,7 +5,7 @@
  */
 import { diagnosticText, t } from '../i18n/language';
 import type { Package } from '../api/client';
-import type { ItemState } from '../bindings';
+import type { QueueItem } from '../bindings';
 import { useUpdates } from '../api/queries';
 import { AppIcon } from '../components/AppIcon';
 import { BusyRing } from '../components/Busy';
@@ -82,7 +82,7 @@ export function UpdateList({ packages, icons, selectedIds, onClick, onUpdateAll 
             pkg={pkg}
             icon={icons?.[pkg.id.toLowerCase()]}
             selected={selectedIds.includes(pkg.id)}
-            state={findItem(queue, pkg)?.state}
+            item={findItem(queue, pkg)}
             onClick={onClick}
           />
         ))}
@@ -95,11 +95,11 @@ type RowProps = {
   pkg: Package;
   icon?: string;
   selected: boolean;
-  state?: ItemState;
+  item?: QueueItem;
   onClick: (p: Package, keys: Modifiers) => void;
 };
 
-function UpdateRow({ pkg, icon, selected, state, onClick }: RowProps) {
+function UpdateRow({ pkg, icon, selected, item, onClick }: RowProps) {
   const background = selected ? 'bg-subtle-selected hover:bg-subtle-hover' : 'hover:bg-subtle-hover';
   return (
     <li class="motion-rise py-[2px]">
@@ -114,12 +114,14 @@ function UpdateRow({ pkg, icon, selected, state, onClick }: RowProps) {
         )}
         <AppIcon name={pkg.name} id={pkg.id} icon={icon} />
         <span class="min-w-0 grow">
-          <span class="block truncate">{pkg.name}</span>
+          <span class="block truncate" title={pkg.name}>
+            {pkg.name}
+          </span>
           <span class="block truncate text-xs text-muted">
             {`${versionText(pkg.version)}  →  ${pkg.available ?? ''}`}
           </span>
         </span>
-        {state && <RowState state={state} />}
+        {item && <RowState item={item} />}
       </button>
     </li>
   );

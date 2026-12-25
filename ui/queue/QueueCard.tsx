@@ -81,7 +81,9 @@ function Header({ queue }: { queue: QueueView }) {
         {glyph ? <Glyph name={glyph} size={16} /> : <BusyRing />}
       </span>
       <div class="min-w-0 grow" role="status">
-        <p class="truncate font-semibold">{title}</p>
+        <p class="line-clamp-2 font-semibold" title={title}>
+          {title}
+        </p>
         {subtitle && <p class="truncate text-xs text-muted">{subtitle}</p>}
       </div>
       <button

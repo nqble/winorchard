@@ -71,15 +71,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Keyboard focus is always visible; mouse clicks don't leave a ring behind. */
-:focus-visible {
-  outline: 2px solid var(--color-text);
-  outline-offset: 1px;
-}
+/* In the base layer, so a class such as `-outline-offset-2` can move the ring inside a list that would cut it off. */
+@layer base {
+  /* Keyboard focus is always visible; mouse clicks don't leave a ring behind. */
+  :focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 1px;
+  }
 
-/* A dialog takes the focus so keys work in it, but it isn't a control: no ring around all of it. */
-[role='dialog']:focus-visible {
-  outline: none;
+  /* A dialog takes the focus so keys work in it, but it isn't a control: no ring around all of it. */
+  [role='dialog']:focus-visible {
+    outline: none;
+  }
 }
 
 /*
