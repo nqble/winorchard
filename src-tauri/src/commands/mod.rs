@@ -8,6 +8,7 @@ pub mod icons; // app icons for the lists
 pub mod packages; // updates, search and details
 pub mod queue; // updating and installing, one app at a time
 pub mod system; // the System tab (Topgrade)
+pub mod uninstall; // what to know before uninstalling
 
 pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
@@ -29,6 +30,9 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             system::topgrade_available,
             system::topgrade_steps,
             system::run_topgrade_step,
+            uninstall::uninstall_facts,
+            uninstall::is_app_open,
+            uninstall::open_windows_apps,
             queue::queue,
             queue::add_to_queue,
             queue::remove_from_queue,

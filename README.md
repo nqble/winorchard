@@ -127,7 +127,7 @@ SmartScreen's warning only means the download isn't signed. An **antivirus detec
 
 ## Roadmap
 
-- Uninstall apps and clean up what they leave behind, in the spirit of Pearcleaner ([proposal](docs/proposals/uninstall.md)).
+- Clean up what uninstalled apps leave behind, in the spirit of Pearcleaner ([proposal](docs/proposals/uninstall.md)).
 
 ## Building from source
 

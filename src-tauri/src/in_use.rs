@@ -1,6 +1,6 @@
 //! Which open programs use an app's files: most often the reason its installer failed, though winget only passes on
 //! the installer's own number. Windows only. The queue asks after a failure (`queue/mod.rs`), never before.
-//! Programs running as administrator can't be looked into, so they are missed.
+//! Of a program running as administrator only its own path can be read, not the other files it uses.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -10,10 +10,12 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W, Process32FirstW,
     Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
 };
-use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 
 use crate::per_user;
+use crate::uninstall::entries;
 
 /// `C:\`, `Program Files`, the app: anything shorter holds other apps too.
 const MIN_FOLDER_PARTS: usize = 4;
@@ -30,7 +32,10 @@ pub fn programs_using(name: &str) -> Vec<String> {
 fn programs_with_files_in(folders: &[PathBuf]) -> Vec<String> {
     let mut names = BTreeSet::new();
     for process in running_processes() {
-        let files = loaded_files(process);
+        let mut files = loaded_files(process);
+        if files.is_empty() {
+            files.extend(program_path(process));
+        }
         let uses_app = files
             .iter()
             .any(|file| folders.iter().any(|folder| is_in(file, folder)));
@@ -55,28 +60,11 @@ fn lower(path: &Path) -> PathBuf {
 
 /// From Windows' uninstall entries. Few name the folder itself, but most name a file in it.
 fn install_folders(name: &str) -> Vec<PathBuf> {
-    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
-    const UNINSTALL_32_BIT: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
-    let lists = [
-        (HKEY_LOCAL_MACHINE, UNINSTALL),
-        (HKEY_LOCAL_MACHINE, UNINSTALL_32_BIT),
-        (HKEY_CURRENT_USER, UNINSTALL),
-    ];
-    let mut folders = Vec::new();
-    for (root, path) in lists {
-        let Ok(list) = RegKey::predef(root).open_subkey(path) else {
-            continue;
-        };
-        for entry in list.enum_keys().flatten().filter_map(|key| list.open_subkey(key).ok()) {
-            let value = |name: &str| entry.get_value::<String, _>(name).unwrap_or_default();
-            if per_user::is_same_app(&value("DisplayName"), name) {
-                let place = value("InstallLocation");
-                let files = [value("UninstallString"), value("DisplayIcon")];
-                folders.extend(folders_named_by(&place, &files));
-            }
-        }
-    }
-    folders
+    let entries = entries::all().into_iter();
+    entries
+        .filter(|entry| per_user::is_same_app(&entry.name, name))
+        .flat_map(|entry| folders_named_by(&entry.folder, &[entry.uninstall, entry.icon]))
+        .collect()
 }
 
 fn folders_named_by(place: &str, files: &[String]) -> Vec<PathBuf> {
@@ -136,7 +124,25 @@ fn running_processes() -> Vec<u32> {
     found
 }
 
-/// The program itself comes first, then its libraries.
+/// Windows tells this much about programs running as administrator too.
+fn program_path(process: u32) -> Option<PathBuf> {
+    const LONGEST_PATH: usize = 32_768;
+    let mut path = vec![0u16; LONGEST_PATH];
+    let mut length = LONGEST_PATH as u32;
+    // SAFETY: Windows writes at most `length` units into `path`, and the handle is closed before it goes out of use.
+    let found = unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        if handle.is_null() {
+            return None;
+        }
+        let found = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length);
+        CloseHandle(handle);
+        found != 0
+    };
+    found.then(|| PathBuf::from(String::from_utf16_lossy(&path[..length as usize])))
+}
+
+/// The program itself comes first, then its libraries. Empty for a program running as administrator.
 fn loaded_files(process: u32) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let Some(list) = Snapshot::take(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, process) else {
@@ -184,6 +190,14 @@ mod tests {
         running.kill().unwrap();
         running.wait().unwrap();
         assert_eq!(found, ["Camera User"]);
+    }
+
+    /// Needs no administrator: the way that works for those programs has to name an ordinary one as well.
+    #[test]
+    fn a_program_is_found_by_its_own_path_alone() {
+        let own = program_path(std::process::id()).unwrap();
+        assert_eq!(lower(&own), lower(&std::env::current_exe().unwrap()));
+        assert_eq!(program_path(0), None);
     }
 
     #[test]

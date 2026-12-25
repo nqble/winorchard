@@ -31,10 +31,10 @@ export function canAdd(item: QueueItem | undefined): boolean {
   return !item || item.state === 'failed';
 }
 
-/** Updated apps that were in the queue `before` and have left it. */
-export function updatedAndGone(before: QueueView, now: QueueView): Package[] {
-  const updated = withState(before, 'done').filter((item) => item.action === 'update');
-  return updated.map((item) => item.pkg).filter((pkg) => !findItem(now, pkg));
+/** Apps with nothing left to update, updated or uninstalled, that were in the queue `before` and have left it. */
+export function settledAndGone(before: QueueView, now: QueueView): Package[] {
+  const settled = withState(before, 'done').filter((item) => item.action !== 'install');
+  return settled.map((item) => item.pkg).filter((pkg) => !findItem(now, pkg));
 }
 
 export function isPending(item: QueueItem | undefined): boolean {
@@ -92,7 +92,8 @@ function describeFinished(queue: QueueView): Summary {
 }
 
 function doneTitle(items: QueueItem[]): string {
-  if (items.length !== 1) return t('{0} apps are ready', items.length);
+  const removed = items.some((item) => item.action === 'uninstall');
+  if (items.length !== 1) return removed ? t('{0} done', items.length) : t('{0} apps are ready', items.length);
   const { action, pkg } = items[0];
   return ACTION_TEXTS[action].doneTitle(pkg.name);
 }

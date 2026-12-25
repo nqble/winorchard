@@ -42,10 +42,10 @@ pub struct Before {
 }
 
 impl Before {
-    /// `None` when every shortcut is welcome.
+    /// `None` when every shortcut is welcome, or none can be new.
     pub fn look(app: &AppHandle, action: Action, wanted: Shortcuts) -> Option<Self> {
         let wanted = wanted_after(action, wanted);
-        if wanted.desktop && wanted.start_menu {
+        if action == Action::Uninstall || (wanted.desktop && wanted.start_menu) {
             return None;
         }
         Some(Self::look_in(unwanted_folders(app, wanted), action))

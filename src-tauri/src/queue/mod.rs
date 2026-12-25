@@ -1,6 +1,6 @@
-//! The queue: every update and install goes through it, one app at a time (many Windows installers can't run side by
-//! side). It runs here in Rust, on its own thread, so it carries on whatever the window does. After each change the
-//! window gets the whole queue as a `QueueChanged` event; `commands/queue.rs` holds what the window can ask for.
+//! The queue: every update, install and uninstall goes through it, one app at a time (many Windows installers can't run
+//! side by side). It runs here in Rust, on its own thread, so it carries on whatever the window does. After each change
+//! the window gets the whole queue as a `QueueChanged` event; `commands/queue.rs` holds what the window can ask for.
 //! Order: `order.rs`. Carrying on after WinOrchard was closed halfway: `pending.rs`. Administrator rights: `admin.rs`.
 //! Installing without shortcuts: `shortcuts.rs`.
 
@@ -140,7 +140,7 @@ impl QueueView {
     }
 
     /// The updates a cut-off queue would have to carry on with. Installs aren't offered again: they aren't in the
-    /// list of updates the window offers them from.
+    /// list of updates the window offers them from. Uninstalling never is: only a person starts that.
     fn unfinished_updates(&self) -> Vec<pending::PendingApp> {
         self.items
             .iter()
@@ -217,7 +217,7 @@ impl Queue {
             }
             let outcome = if pretend {
                 std::thread::sleep(sample::RUN_TIME);
-                app.state::<Sample>().action(&next.pkg.id)
+                app.state::<Sample>().action(&next.pkg.id, next.action)
             } else {
                 let before = Before::look(app, next.action, next.shortcuts);
                 let outcome = run_one(&next, &mut admin);
@@ -293,7 +293,7 @@ impl Queue {
 }
 
 fn run_one(item: &QueueItem, admin: &mut Admin) -> Outcome {
-    let normal_way = || winget::run_action(item.action, &item.pkg.id, &item.pkg.source);
+    let normal_way = || winget::run_action(item.action, &item.pkg);
     let mut outcome = admin.update(item).unwrap_or_else(normal_way);
     if outcome.success {
         remember(item);
@@ -318,6 +318,7 @@ fn remember(item: &QueueItem) {
     match item.action {
         Action::Update => cache::remember_updated(&updates, &installed, &item.pkg),
         Action::Install => cache::remember_installed(&installed, &item.pkg),
+        Action::Uninstall => cache::remember_uninstalled(&updates, &installed, &item.pkg),
     }
 }
 

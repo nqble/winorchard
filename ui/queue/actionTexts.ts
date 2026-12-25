@@ -34,4 +34,12 @@ export const ACTION_TEXTS: Record<Action, Texts> = {
     running: () => t('Installing…'),
     done: () => t('Installed.'),
   },
+  uninstall: {
+    runningTitle: (name) => t('Uninstalling {0}', name),
+    doneTitle: (name) => t('{0} is uninstalled', name),
+    runningRow: () => t('Uninstalling…'),
+    doneRow: () => t('Uninstalled'),
+    running: () => t('Uninstalling…'),
+    done: () => t('Uninstalled.'),
+  },
 };

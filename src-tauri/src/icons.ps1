@@ -47,9 +47,12 @@ public static class ShellIcon {
     public static int[] Measure(byte[] pixels, int size) {
         int[] found = { size, size, -1, -1, 255, 0 };
         for (int i = 0; i < size * size; i++) {
-            if (pixels[i * 4 + 3] < 128) continue;
+            int alpha = pixels[i * 4 + 3];
+            if (alpha < 128) continue;
             int x = i % size, y = i / size;
+            // Colors are stored darkened by their transparency; a white logo's soft edge is white too.
             int light = Math.Max(pixels[i * 4], Math.Max(pixels[i * 4 + 1], pixels[i * 4 + 2]));
+            light = light * 255 / alpha;
             found[0] = Math.Min(found[0], x); found[1] = Math.Min(found[1], y);
             found[2] = Math.Max(found[2], x); found[3] = Math.Max(found[3], y);
             found[4] = Math.Min(found[4], light); found[5] = Math.Max(found[5], light);
@@ -88,7 +91,7 @@ function Get-IconFile([string]$displayIcon) {
     if ([IO.File]::Exists($path)) { $path }
 }
 
-# Everything in the Start menu. Links to web pages are left out: their icon is the browser's.
+# Everything in the Start menu, by name, and Store apps also by package family. Links to web pages are left out: their icon is the browser's.
 function Get-StartMenuIcons {
     $found = @{}
     $folder = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder')
@@ -96,9 +99,60 @@ function Get-StartMenuIcons {
         $path = $item.Path
         if ($path -match '^[a-z][a-z0-9+.-]+://|\.(html?|url|txt|chm|pdf)$') { continue }
         $name = Normalize-Name $item.Name
-        if ($name -and !$found.ContainsKey($name)) { $found[$name] = "shell:AppsFolder\$path" }
+        $family = if ($path -match '^([^\\!]+_[a-z0-9]{13})!') { $Matches[1] }
+        foreach ($key in @($name, $family)) {
+            if ($key -and !$found.ContainsKey($key)) { $found[$key] = "shell:AppsFolder\$path" }
+        }
     }
     $found
+}
+
+# winget's id for a Store app that isn't in its catalog is MSIX\ and the package's full name, name_version_..._publisher.
+function Get-PackageName([string]$id) {
+    if ($id -match '^MSIX\\([^\\]+)$') { $Matches[1] }
+}
+
+function Get-PackageFamily([string]$package) {
+    $parts = $package.Split('_')
+    "$($parts[0])_$($parts[-1])"
+}
+
+function Get-PackageFolder([string]$package) {
+    $packages = 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("$packages\$package")
+    if ($key) { $key.GetValue('PackageRootFolder') }
+}
+
+# The logo a package's manifest names. Its files carry the size in their name (Logo.scale-200.png): the largest wins.
+function Read-PackageLogo([string]$folder) {
+    $manifest = [xml][IO.File]::ReadAllText((Join-Path $folder 'AppxManifest.xml'))
+    $logo = Join-Path $folder $manifest.Package.Properties.Logo
+    $name = [regex]::Escape([IO.Path]::GetFileNameWithoutExtension($logo))
+    $file = Get-ChildItem -LiteralPath (Split-Path $logo) -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match "^$name(\.[^.]+)?\.(png|jpg)$" -and $_.Name -notmatch 'contrast-' } |
+        Sort-Object Length | Select-Object -Last 1
+    if ($file) { Complete-Icon (Read-Picture $file.FullName) }
+}
+
+# The pixels of a picture file, fitted into a $size square.
+function Read-Picture([string]$path) {
+    $picture = [Drawing.Image]::FromFile($path)
+    $format = [Drawing.Imaging.PixelFormat]::Format32bppPArgb
+    $square = [Drawing.Bitmap]::new($size, $size, $format)
+    $graphics = [Drawing.Graphics]::FromImage($square)
+    $graphics.InterpolationMode = 'HighQualityBicubic'
+    $graphics.PixelOffsetMode = 'HighQuality'
+    $scale = $size / [Math]::Max($picture.Width, $picture.Height)
+    $width, $height = ($picture.Width * $scale), ($picture.Height * $scale)
+    $graphics.DrawImage($picture, [Drawing.RectangleF]::new(($size - $width) / 2, ($size - $height) / 2, $width, $height))
+    $graphics.Dispose()
+    $picture.Dispose()
+    $data = $square.LockBits([Drawing.Rectangle]::new(0, 0, $size, $size), 'ReadOnly', $format)
+    $pixels = [byte[]]::new($size * $size * 4)
+    [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $pixels, 0, $pixels.Length)
+    $square.UnlockBits($data)
+    $square.Dispose()
+    , $pixels
 }
 
 function ConvertTo-Bitmap([byte[]]$pixels) {
@@ -123,11 +177,14 @@ function Add-Tile($graphics, [Drawing.Color]$color) {
     $graphics.FillPath([Drawing.SolidBrush]::new($color), $shape)
 }
 
-# Returns a finished $size square: the icon as it is, or enlarged when Windows centered a small one in empty space,
-# or on a tile when it is all black or all white.
 function Read-Icon([string]$path) {
     $pixels = [ShellIcon]::Read($path, $size)
-    if (!$pixels) { return }
+    if ($pixels) { Complete-Icon $pixels }
+}
+
+# Returns a finished $size square: the icon as it is, or enlarged when it is a small one centered in empty space,
+# or on a tile when it is all black or all white.
+function Complete-Icon([byte[]]$pixels) {
     $left, $top, $right, $bottom, $darkest, $lightest = [ShellIcon]::Measure($pixels, $size)
     if ($right -lt 0) { return }
     $icon = ConvertTo-Bitmap $pixels
@@ -175,7 +232,11 @@ foreach ($entry in $wanted.PSObject.Properties) {
         if (!$icon) {
             # Listing the Start menu takes a moment, so only when an app needs it.
             if ($null -eq $startMenu) { $startMenu = Get-StartMenuIcons }
-            if ($startMenu.ContainsKey($name)) { $icon = Read-Icon $startMenu[$name] }
+            $package = Get-PackageName $entry.Name
+            $keys = @($name) + @(if ($package) { Get-PackageFamily $package })
+            $key = $keys | Where-Object { $startMenu.ContainsKey($_) } | Select-Object -First 1
+            if ($key) { $icon = Read-Icon $startMenu[$key] }
+            if (!$icon -and $package) { $icon = Read-PackageLogo (Get-PackageFolder $package) }
         }
         if (!$icon) { $icon = Read-SavedIcon $entry.Name }
         if (!$icon) { continue }

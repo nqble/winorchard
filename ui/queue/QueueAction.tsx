@@ -4,7 +4,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import type { Action, Package } from '../bindings';
+import type { Action, Package, QueueItem } from '../bindings';
 import { BusyBar } from '../components/Busy';
 import { Button } from '../components/Button';
 import { diagnosticText, t } from '../i18n/language';
@@ -83,12 +83,25 @@ export function QueueAction({ pkg, action, text, label, busy, children }: Props)
         </Button>
         {children}
       </div>
-      {state === 'running' && <BusyBar />}
-      {state === 'done' && <Result color="text-success">{texts.done()}</Result>}
-      {state === 'restart' && <Result color="text-caution">{TEXT.restart}</Result>}
-      {state === 'failed' && <Result color="text-critical">{diagnosticText(item?.message ?? '')}</Result>}
+      <QueueStatus item={item} />
     </>
   );
+}
+
+/** How an app is doing in the queue. The Installed tab shows it for uninstalls too. */
+export function QueueStatus({ item }: { item: QueueItem | undefined }) {
+  switch (item?.state) {
+    case 'running':
+      return <BusyBar />;
+    case 'done':
+      return <Result color="text-success">{ACTION_TEXTS[item.action].done()}</Result>;
+    case 'restart':
+      return <Result color="text-caution">{TEXT.restart}</Result>;
+    case 'failed':
+      return <Result color="text-critical">{diagnosticText(item.message ?? '')}</Result>;
+    default:
+      return null;
+  }
 }
 
 function Result({ color, children }: { color: string; children: string }) {

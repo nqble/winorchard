@@ -5,7 +5,7 @@
 import { QueryClient, useMutation, useQuery } from '@tanstack/react-query';
 import { commands } from '../bindings';
 import { api, type Package } from './client';
-import { QUERY_DEFAULTS } from './queryDefaults';
+import { KEEP_LAST_ANSWER, QUERY_DEFAULTS } from './queryDefaults';
 
 export const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS });
 
@@ -62,7 +62,18 @@ export function useInstalledApps() {
     queryKey: [...keys.installed, checkedAt],
     queryFn: async () => new Map((await api.installedApps()).map((pkg) => [pkg.id.toLowerCase(), pkg])),
     staleTime: 0,
+    ...KEEP_LAST_ANSWER,
   });
+}
+
+/** What to know before uninstalling. Kept while the page is open: the uninstaller takes away what it is read from. */
+export function useUninstallFacts(pkg: Package) {
+  const queryKey = ['uninstall-facts', pkg.id, pkg.version];
+  return useQuery({ queryKey, queryFn: () => api.uninstallFacts(pkg), staleTime: Infinity, gcTime: 0, retry: false });
+}
+
+export function useIsAppOpen(pkg: Package) {
+  return useQuery({ queryKey: ['is-app-open', pkg.id], queryFn: () => api.isAppOpen(pkg), gcTime: 0, retry: false });
 }
 
 export function useTopgradeAvailable(active: boolean) {
@@ -105,5 +116,6 @@ export function useInstalledIcons(packages: Package[]) {
     queryKey: ['installed-icons', names],
     queryFn: () => api.installedIcons(names),
     enabled: packages.length > 0,
+    ...KEEP_LAST_ANSWER,
   });
 }

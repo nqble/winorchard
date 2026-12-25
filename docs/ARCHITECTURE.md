@@ -36,7 +36,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `winget/errors.rs`       | winget's status names and error codes in plain words.                                                                     |
 | `winget/parts.rs`        | Leaves out what only belongs to other apps, such as Store frameworks.                                                     |
 | `winget/cache.rs`        | Saved lists: the last updates (shown at once at startup) and every installed app (for Installed and Discover).            |
-| `queue/mod.rs`           | Every update and install, one app at a time on its own thread; sends the whole queue to the window after each change.     |
+| `queue/mod.rs`           | Updates, installs and uninstalls, one at a time on its own thread; sends the queue to the window after each change.       |
 | `queue/admin.rs`         | When the queue asks Windows for administrator rights.                                                                     |
 | `queue/order.rs`         | Runtimes and PowerShell go last, because their installers close other programs.                                           |
 | `queue/pending.rs`       | The updates a cut-off queue didn't get to, so the window can offer to carry on.                                           |
@@ -45,9 +45,13 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `shortcuts.rs`           | Removes desktop shortcuts and Start menu entries that installs, and updates on the desktop, add.                          |
 | `installer/hooks.nsh`    | (`src-tauri/installer/`) WinOrchard's own installer: the shortcut choices on its last page.                               |
 | `per_user.rs`            | Apps installed for this account only, which skip the administrator helper.                                                |
-| `in_use.rs`              | After a failed update: which open programs use the app's files.                                                           |
+| `in_use.rs`              | Which open programs use an app's files: asked after a failed update and before an uninstall.                              |
+| `uninstall/mod.rs`       | One uninstall: runs winget, then checks that the app is gone; which apps it is not offered for.                           |
+| `uninstall/entries.rs`   | Windows' list of installed programs: how each is uninstalled, its folder and its account.                                 |
+| `uninstall/outcome.rs`   | What an uninstaller's exit code means, and its messages.                                                                  |
+| `uninstall/store.rs`     | Whether a Store package is really gone, asked of Windows: winget's list can stay behind.                                  |
 | `icon_cache.rs`          | Keeps found icons on disk, and says when one is looked up again.                                                          |
-| `icons.rs`, `icons.ps1`  | App icons for the lists, from Windows' uninstall entries and Start menu.                                                  |
+| `icons.rs`, `icons.ps1`  | App icons for the lists, from uninstall entries, the Start menu and Store packages.                                       |
 | `sample.rs`              | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                       |
 | `topgrade/mod.rs`        | The System tab's work: find Topgrade, dry-run it, preview or run only the steps it offered.                               |
 | `topgrade/steps.rs`      | Reads Topgrade's help and dry-run summary into steps and their state.                                                     |
@@ -57,6 +61,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `commands/developer.rs`  | Settings > Developer (shown by "Developer mode"): sample mode, the log, caches, the admin prompt.                         |
 | `commands/system.rs`     | The System tab: is Topgrade there, its steps, run or preview one.                                                         |
 | `commands/queue.rs`      | Add to the queue, remove, stop, clear; find updates that were cut off.                                                    |
+| `commands/uninstall.rs`  | What to know before an uninstall; opens Windows Settings for the rest.                                                    |
 | `commands/background.rs` | What the window reports about its work, the icon menu's language, and Quit.                                               |
 | `winget/details.rs`      | Publisher, links and description from `winget show`.                                                                      |
 

@@ -1,6 +1,6 @@
 # Proposal: uninstall apps and clean up what they leave behind
 
-**Status: approved 2026-12-22, with the recommended answers in section 6.** Built so far: steps 1 and 2 (section 5).
+**Status: approved 2026-12-22, with the recommended answers in section 6.** Built so far: steps 1 to 3 (section 5).
 Released from 1.1.0 on. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
 
 ## In short
@@ -33,8 +33,8 @@ Store packages that are frameworks (`winget/parts.rs`). A Store package that Win
 
 1. **Pick an app.** The page looks like the one on Updates: name, publisher, version, Details card. The main button is
    **Uninstall**. It is a normal button, not the accent one: nothing here should invite a click.
-2. **Confirm.** The question takes the button's place, as `ShortcutQuestion` does, with the focus on **Cancel**. A line
-   appears only when there is something to know:
+2. **Confirm.** The question takes the buttons' place as one wide strip: the question and its hints on the left, **Cancel**
+   (which has the focus) and **Uninstall** on the right. A line appears only when there is something to know:
    - the app is open (a running program lies in its install folder);
    - its uninstaller has no silent mode, so it shows its own window;
    - it is a runtime that other apps may need.
@@ -71,6 +71,7 @@ listed. The Chinese needs a native speaker's review before it ships.
 | Not offered: other       | Uninstall it in Windows Settings.                                     | 请在 Windows“设置”中卸载。                           |
 | Button for that          | Open Windows Settings                                                 | 打开 Windows 设置                                    |
 | App's page               | Uninstalling…                                                         | 正在卸载…                                            |
+| App's page, its window   | Finish in the uninstaller's window.                                   | 请在卸载程序的窗口中完成操作。                       |
 | App's page               | Uninstalled.                                                          | 已卸载。                                             |
 | Queue card               | Uninstalling {0}                                                      | 正在卸载 {0}                                         |
 | Queue card, one app      | {0} is uninstalled                                                    | {0} 已卸载                                           |
@@ -94,6 +95,7 @@ listed. The Chinese needs a native speaker's review before it ships.
 | Result of Undo           | Everything is back.                                                   | 已全部恢复。                                         |
 | Failure                  | The app is still installed. Its uninstaller was cancelled or is open. | 应用仍已安装。其卸载程序已被取消，或仍处于打开状态。 |
 | Failure                  | The uninstaller reported an error.                                    | 卸载程序报告了一个错误。                             |
+| Failure                  | The uninstaller needs administrator rights.                           | 卸载程序需要管理员权限。                             |
 | Failure                  | The uninstaller was cancelled.                                        | 卸载程序已被取消。                                   |
 | Failure                  | Windows has no uninstaller for this app.                              | Windows 中没有此应用的卸载程序。                     |
 | Failure                  | More than one version is installed. Uninstall it in Windows Settings. | 安装了多个版本。请在 Windows“设置”中卸载。           |
@@ -125,8 +127,8 @@ Four things follow from reading it:
 3. **An app with several installed versions is refused.** It gets its own message.
 4. **Apps outside the catalog can't be found by id.** `Get-WinGetPackage -Id 'ARP\…' -MatchOption Equals` ends with
    `CatalogError`. Listing all apps, picking the one whose id is exactly equal, and handing that object to
-   `Uninstall-WinGetPackage` avoids the search. The listing took about a second. Finding the app this way was tested;
-   uninstalling with it was not.
+   `Uninstall-WinGetPackage` avoids the search. The listing took about a second. Tested with
+   real apps on 2026-12-23 (section 5).
 
 ### The run
 
@@ -353,6 +355,14 @@ Each is one pull request that works by itself. Sizes include tests: S is under 2
 
 After 3 there is something worth releasing. After 4, using it for a while shows whether the matches are right before
 anything can be deleted. 6 and 7 can wait, or never come.
+
+**Proven with real apps on 2026-12-23**, all gone afterwards with nothing left behind: portable (jq), MSI for all accounts
+(PuTTY; also No to Windows' prompt), Inno Setup (CPU-Z), NSIS (NSIS itself), MSIX (NanaZip), and two made-up apps outside the
+catalog: an MSI for one account and an uninstaller with a window. What that taught:
+
+- Windows lists every MSI under "for everyone". Only `HKCU\Software\Microsoft\Installer\Products` tells whose it is.
+- A No to the prompt comes back as 1603. The real reason (1730) is only in the event log.
+- winget's background service can list a removed MSIX app for hours, so Windows is asked instead (`uninstall/store.rs`).
 
 **To prove early, before building on it:** that uninstalling with the listed object works for an app outside the catalog
 (3); that an MSI for all accounts asks for rights in Default mode (3); that a folder can be brought back from the Recycle

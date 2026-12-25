@@ -21,6 +21,7 @@ mod sample;
 mod shortcuts;
 mod single_instance;
 mod topgrade;
+mod uninstall;
 mod winget;
 
 use tauri::Manager;

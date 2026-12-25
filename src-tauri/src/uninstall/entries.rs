@@ -1,0 +1,229 @@
+//! Windows' list of installed programs (its uninstall entries), read from the registry. It says how a program is
+//! uninstalled, where it lies and for whom it was installed. Nothing here changes the registry. Used by `mod.rs`,
+//! `in_use.rs` and `per_user.rs`.
+
+use winreg::RegKey;
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+use crate::per_user;
+
+/// Which of Windows' three lists an entry is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// For everyone, 64-bit.
+    Machine64,
+    /// For everyone, 32-bit.
+    Machine32,
+    /// For this account only.
+    User,
+}
+
+impl Place {
+    const ALL: [Place; 3] = [Place::Machine64, Place::Machine32, Place::User];
+
+    fn open(self) -> Option<RegKey> {
+        const LIST: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+        const LIST_32_BIT: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+        let (root, path) = match self {
+            Place::Machine64 => (HKEY_LOCAL_MACHINE, LIST),
+            Place::Machine32 => (HKEY_LOCAL_MACHINE, LIST_32_BIT),
+            Place::User => (HKEY_CURRENT_USER, LIST),
+        };
+        RegKey::predef(root).open_subkey(path).ok()
+    }
+
+    /// How winget starts the id of an app it knows only from this list; the entry's key follows.
+    fn winget_prefix(self) -> &'static str {
+        match self {
+            Place::Machine64 => r"ARP\Machine\X64\",
+            Place::Machine32 => r"ARP\Machine\X86\",
+            Place::User => r"ARP\User\X64\",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub place: Place,
+    pub key: String,
+    pub name: String,
+    pub folder: String,
+    pub uninstall: String,
+    /// The command that asks nothing and shows no window; many programs have none.
+    pub quiet_uninstall: String,
+    pub icon: String,
+    /// Installed by Windows Installer (an .msi), which can always work without a window.
+    pub windows_installer: bool,
+    /// Installed for this account only. The list alone doesn't say: every .msi is in the one for everyone.
+    pub own_account: bool,
+    /// The program asked Windows not to offer uninstalling it.
+    pub no_remove: bool,
+}
+
+impl Entry {
+    pub fn opens_window(&self) -> bool {
+        !self.windows_installer && !self.is_portable() && self.quiet_uninstall.is_empty()
+    }
+
+    /// winget put the program there without an installer, and deletes it itself.
+    fn is_portable(&self) -> bool {
+        self.uninstall.starts_with("winget uninstall ")
+    }
+}
+
+/// Every entry with a name; the rest are parts of Windows or of other programs.
+pub fn all() -> Vec<Entry> {
+    let lists = Place::ALL.into_iter().filter_map(|place| Some((place, place.open()?)));
+    lists.flat_map(|(place, list)| read_list(place, &list)).collect()
+}
+
+fn read_list(place: Place, list: &RegKey) -> Vec<Entry> {
+    let keys = list.enum_keys().flatten();
+    keys.filter_map(|key| read_entry(place, list, key)).collect()
+}
+
+fn read_entry(place: Place, list: &RegKey, key: String) -> Option<Entry> {
+    let entry = list.open_subkey(&key).ok()?;
+    let text = |name: &str| entry.get_value::<String, _>(name).unwrap_or_default();
+    let is_on = |name: &str| entry.get_value::<u32, _>(name).is_ok_and(|value| value == 1);
+    let name = text("DisplayName");
+    let windows_installer = is_on("WindowsInstaller");
+    let own_account = place == Place::User || (windows_installer && is_msi_of_this_account(&key));
+    (!name.is_empty()).then(|| Entry {
+        place,
+        name,
+        folder: text("InstallLocation"),
+        uninstall: text("UninstallString"),
+        quiet_uninstall: text("QuietUninstallString"),
+        icon: text("DisplayIcon"),
+        windows_installer,
+        own_account,
+        no_remove: is_on("NoRemove"),
+        key,
+    })
+}
+
+/// Windows Installer keeps the products of each account in that account's part of the registry.
+fn is_msi_of_this_account(product: &str) -> bool {
+    const PRODUCTS: &str = r"Software\Microsoft\Installer\Products";
+    let Some(packed) = packed(product) else {
+        return false;
+    };
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    user.open_subkey(format!(r"{PRODUCTS}\{packed}")).is_ok()
+}
+
+/// How Windows Installer writes a product code there: without its signs, and with each group's characters turned round.
+fn packed(product: &str) -> Option<String> {
+    const GROUPS: [usize; 11] = [8, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2];
+    let plain: Vec<char> = product.chars().filter(char::is_ascii_hexdigit).collect();
+    if plain.len() != GROUPS.iter().sum::<usize>() {
+        return None;
+    }
+    let mut rest = plain.as_slice();
+    let mut packed = String::new();
+    for size in GROUPS {
+        let (group, after) = rest.split_at(size);
+        packed.extend(group.iter().rev());
+        rest = after;
+    }
+    Some(packed)
+}
+
+/// The entry of an app winget lists. An app outside the catalog has its place and key in the id. For the others only the
+/// name is left: `None` unless exactly one entry fits.
+pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entry> {
+    if id.to_ascii_uppercase().starts_with(r"ARP\") {
+        return entries.iter().find(|entry| {
+            let known = format!("{}{}", entry.place.winget_prefix(), entry.key);
+            known.eq_ignore_ascii_case(id)
+        });
+    }
+    let mut fitting = entries.iter().filter(|entry| per_user::is_same_app(&entry.name, name));
+    let first = fitting.next()?;
+    fitting.next().is_none().then_some(first)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn entry(place: Place, key: &str, name: &str) -> Entry {
+        Entry {
+            place,
+            key: key.into(),
+            name: name.into(),
+            folder: String::new(),
+            uninstall: r"C:\App\uninstall.exe".into(),
+            quiet_uninstall: String::new(),
+            icon: String::new(),
+            windows_installer: false,
+            own_account: place == Place::User,
+            no_remove: false,
+        }
+    }
+
+    #[test]
+    fn an_app_outside_the_catalog_is_found_by_its_place_and_key() {
+        let entries = [
+            entry(Place::Machine64, "Orchard", "Orchard"),
+            entry(Place::User, "Orchard", "Orchard"),
+        ];
+        let found = |id| of_app(&entries, id, "Orchard").map(|entry| entry.place);
+        assert_eq!(found(r"ARP\User\X64\Orchard"), Some(Place::User));
+        assert_eq!(found(r"arp\machine\x64\orchard"), Some(Place::Machine64));
+        assert_eq!(found(r"ARP\Machine\X86\Orchard"), None);
+    }
+
+    #[test]
+    fn a_product_code_is_packed_as_windows_installer_does() {
+        let code = "{12345678-9ABC-DEF0-1234-56789ABCDEF0}";
+        assert_eq!(packed(code).unwrap(), "87654321CBA90FED21436587A9CBED0F");
+        assert_eq!(packed("Orchard"), None);
+        assert!(!is_msi_of_this_account(code));
+    }
+
+    #[test]
+    fn only_an_installer_without_a_silent_command_opens_a_window() {
+        let plain = entry(Place::User, "a", "A");
+        assert!(plain.opens_window());
+        let mut quiet = plain.clone();
+        quiet.quiet_uninstall = r"C:\App\uninstall.exe /S".into();
+        assert!(!quiet.opens_window());
+        let mut portable = plain;
+        portable.uninstall = "winget uninstall --product-code A.A_Microsoft.Winget.Source_8wekyb3d8bbwe".into();
+        assert!(!portable.opens_window());
+    }
+
+    #[test]
+    fn a_catalog_app_is_found_by_name_only_when_there_is_one() {
+        let entries = [
+            entry(Place::User, "a", "Orchard Player 5.2 (64-bit)"),
+            entry(Place::User, "b", "Orchard Tools"),
+            entry(Place::Machine64, "c", "Orchard Tools"),
+        ];
+        let found = |name| of_app(&entries, "Some.Id", name).map(|entry| entry.key.as_str());
+        assert_eq!(found("Orchard Player"), Some("a"));
+        assert_eq!(found("Orchard Tools"), None, "two fit");
+        assert_eq!(found("Nothing"), None);
+    }
+
+    /// On a key of its own under `HKCU\Software`, deleted afterwards.
+    #[test]
+    fn entries_are_read_as_windows_stores_them() {
+        let path = format!(r"Software\WinOrchard tests\{}", std::process::id());
+        let user = RegKey::predef(HKEY_CURRENT_USER);
+        let (list, _) = user.create_subkey(&path).unwrap();
+        let (app, _) = list.create_subkey("{1234}").unwrap();
+        app.set_value("DisplayName", &"Orchard").unwrap();
+        app.set_value("WindowsInstaller", &1u32).unwrap();
+        list.create_subkey("Without a name").unwrap();
+        let read = read_list(Place::User, &list);
+        user.delete_subkey_all(&path).unwrap();
+        // Goes only when no other test run uses it.
+        let _ = user.delete_subkey(r"Software\WinOrchard tests");
+        assert_eq!(read.len(), 1);
+        assert_eq!((read[0].key.as_str(), read[0].name.as_str()), ("{1234}", "Orchard"));
+        assert!(read[0].windows_installer && !read[0].no_remove && !read[0].opens_window());
+    }
+}
