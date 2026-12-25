@@ -1,7 +1,9 @@
 # Proposal: uninstall apps and clean up what they leave behind
 
 **Status: approved 2026-12-22, with the answers in section 6.** Built so far: steps 1 to 3 (section 5).
-Released from 1.1.0 on. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
+Released from 1.1.0 on. Changed 2026-12-24 with [decision 0005](../decisions/0005-updates-and-safe-removal.md): startup
+entries and the account's own scheduled tasks come with the first cleanup, and an install folder with files in it can't be
+ticked. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
 
 ## In short
 
@@ -9,6 +11,7 @@ Released from 1.1.0 on. What lasts becomes a decision in [`docs/decisions/`](../
 - winget does the uninstalling. WinOrchard then checks that the app is really gone, because winget can't always tell.
 - WinOrchard compares the PC before and after, and shows what stayed. It removes only what the person ticks.
 - Ticked from the start: only things that are empty or point to something that is gone. Settings and data never are.
+- An install folder that still has files in it is shown, but WinOrchard never removes it.
 - Files go to the Recycle Bin, registry keys are saved first, and **Undo** puts both back.
 - Anything that needs administrator rights comes in a later step, with its own narrow helper.
 
@@ -40,8 +43,9 @@ Store packages that are frameworks (`winget/parts.rs`). A Store package that Win
    - it is a runtime that other apps may need.
 3. **Wait.** The app joins the queue, and the page and the card show it as they show updates.
 4. **See what stayed.** The app's page turns into **Left behind**, with two groups:
-   - **No longer used**: empty folders, and shortcuts or startup entries whose program is gone. Ticked.
-   - **Settings and data**: folders and registry keys with something in them. Not ticked.
+   - **No longer used**: empty folders, and shortcuts, startup entries or scheduled tasks whose program is gone. Ticked.
+   - **Settings and data**: folders and registry keys with something in them. Not ticked. The install folder itself has no
+     tick box, only **Show in File Explorer**: people install apps into folders that hold their own files.
 
    Each row has the full path, the size of a folder, and the reason it is listed. Folders can be opened in File Explorer.
 
@@ -177,7 +181,7 @@ product code that matched an entry; the rest had none, or had a version the cata
 be a guess, and a guess is a bad basis for deleting things.
 
 So WinOrchard does what `shortcuts.rs` already does: **look before and after**. Before, it copies all uninstall entries
-(three places in the registry) and lists shortcuts, startup entries and App Paths with the program each opens. After,
+(three places in the registry) and lists shortcuts, startup entries, scheduled tasks and App Paths with the program each opens. After,
 **the entry that disappeared is the app**. That gives its exact name, publisher and install folder.
 
 Something else can disappear in the same minute, so the entry must also have the app's product code or name. Others that
@@ -186,14 +190,14 @@ says "Uninstalled."
 
 ### Evidence
 
-| Evidence                                                                              | Trust  | Shown as                                                           |
-| ------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------ |
-| Opened a program in the install folder, and that program is gone                      | Strong | No longer used, ticked                                             |
-| The entry's own `InstallLocation`, now without any file in it                         | Strong | No longer used, ticked                                             |
-| The entry's own `InstallLocation`, with files in it                                   | Strong | Settings and data, not ticked: mods, saves and projects live there |
-| `<Publisher>\<App>` with both names equal, in a known place, and no other app matches | Good   | Settings and data, not ticked                                      |
-| `<App>` alone with the exact name, two words or more, and no other app matches        | Good   | Settings and data, not ticked                                      |
-| Part of a name, a similar name, a publisher's folder, a date, the contents of a file  | Weak   | Never shown                                                        |
+| Evidence                                                                              | Trust  | Shown as                                                                        |
+| ------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
+| Opened a program in the install folder, and that program is gone                      | Strong | No longer used, ticked                                                          |
+| The entry's own `InstallLocation`, now without any file in it                         | Strong | No longer used, ticked                                                          |
+| The entry's own `InstallLocation`, with files in it                                   | Strong | Shown without a tick box: mods, saves, projects or unrelated files may be there |
+| `<Publisher>\<App>` with both names equal, in a known place, and no other app matches | Good   | Settings and data, not ticked                                                   |
+| `<App>` alone with the exact name, two words or more, and no other app matches        | Good   | Settings and data, not ticked                                                   |
+| Part of a name, a similar name, a publisher's folder, a date, the contents of a file  | Weak   | Never shown                                                                     |
 
 Names are compared whole and without case, after removing what `icons.ps1` already removes (version, "(64-bit)") and
 company endings such as "Inc." or "GmbH". Showing less is the safe mistake: a missed folder costs disk space, a wrong one
@@ -210,7 +214,8 @@ costs someone's work.
 | Registry, PC       | The same under `HKLM\Software`, 64-bit and 32-bit                                                  | Admin          |
 | Shortcuts          | Desktop and Start menu, own and shared                                                             | Shared: admin  |
 | Startup, App Paths | `Run` keys, the Startup folder, `App Paths`                                                        | PC-wide: admin |
-| Services, tasks    | Those whose program was in the install folder and is gone                                          | Admin          |
+| Scheduled tasks    | Those whose program was in the install folder and is gone                                          | PC-wide: admin |
+| Services           | Those whose program was in the install folder and is gone                                          | Admin          |
 
 **Microsoft Store and MSIX apps are skipped.** Windows removes the data it
 [redirected for the package](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)
@@ -220,6 +225,7 @@ itself.
 
 Checked in Rust, whatever the evidence says:
 
+- An install folder that still has files in it.
 - Windows' folder, a drive's root, the profile, and every known folder itself (`Program Files`, `AppData`, `Desktop`…).
 - Anything inside Documents, Pictures, Music, Videos, Downloads, Saved Games, OneDrive or another synced folder.
 - A folder that another installed app lies in, or whose name another installed app or its publisher also matches. This
@@ -244,9 +250,9 @@ Checked in Rust, whatever the evidence says:
    [`IFileOperation`](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags)
    with `FOFX_RECYCLEONDELETE` and `FOF_NO_CONNECTED_ELEMENTS`. `FOF_WANTNUKEWARNING` makes Windows ask first when
    something is too big for the bin.
-5. **Registry keys are exported first,** to `%LOCALAPPDATA%\WinOrchard\removed\<time>\`. No export, no removal.
+5. **Registry keys, startup entries and scheduled tasks are exported first,** to `%LOCALAPPDATA%\WinOrchard\removed\<time>\`. No export, no removal.
 6. **A journal** in the same folder says what was removed and where it is now. It is written before each step, so a crash
-   leaves a true record. **Undo** reads it: folders come back from the Recycle Bin, keys from the export. It never
+   leaves a true record. **Undo** reads it: folders come back from the Recycle Bin, the rest from the export. It never
    overwrites something that exists again; it says so instead. Journals older than 30 days are deleted at the next removal.
 7. **The log** gets counts and kinds. Paths contain the account's name, so "Report a problem" must hide them, with a test.
 8. **Sample mode** covers all of this with made-up apps and leftovers, and never touches a file.
@@ -331,6 +337,8 @@ places as a parameter: a temporary folder tree and a test key under `HKCU\Softwa
   space, `\\?\` paths, junctions above and inside, and a known folder that was moved.
 - **Remove and Undo:** a folder and a key go and come back the same. Undo with something in the way changes nothing. A
   journal cut off at each step still leads to a correct Undo.
+- **Someone's own files:** an app installed in a folder with unrelated files. After the uninstall that folder can't be ticked,
+  and naming its row in a removal is refused.
 - **Changed since shown:** a file added to an empty folder keeps it.
 - **The run:** the real script with a made-up `Uninstall-WinGetPackage`, as the queue's tests do, for: 0 and gone, 0 and
   still there, gone after a delay, 3010, 1605, cancelled.
@@ -350,9 +358,9 @@ Each is one pull request that works by itself. Steps 1 to 3 are built; 4 is next
 | 2   | The Installed tab, read-only, with sample apps                                 | M    |
 | 3   | `entries.rs`; Uninstall through the queue, with the check that it is gone      | L    |
 | 4   | Finding leftovers: names, places, guard; shown, but nothing can be removed yet | L    |
-| 5   | Remove and Undo for the account's own files and keys                           | L    |
+| 5   | Remove and Undo for the account's own files, keys, startup entries and tasks   | L    |
 | 6   | The administrator step: holding folder, its Undo, its line in Settings         | L    |
-| 7   | Services and scheduled tasks                                                   | M    |
+| 7   | Services, and scheduled tasks that need administrator rights                   | M    |
 
 After 3 there is something worth releasing. After 4, using it for a while shows whether the matches are right before
 anything can be deleted. 6 and 7 can wait, or never come.
@@ -365,7 +373,8 @@ catalog: an MSI for one account and an uninstaller with a window. What that taug
 - A No to the prompt comes back as 1603. The real reason (1730) is only in the event log.
 - winget's background service can list a removed MSIX app for hours, so Windows is asked instead (`uninstall/store.rs`).
 
-**To prove early, before building on it:** that a folder can be brought back from the Recycle Bin by program (5).
+**To prove early, before building on it:** that a folder can be brought back from the Recycle Bin by program, and a scheduled
+task from its export without administrator rights (5).
 
 ## 6. Questions and answers
 
