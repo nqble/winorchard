@@ -12,6 +12,7 @@ import type { Package } from './api/client';
 import { useInstalledIcons, useUpdates } from './api/queries';
 import { commands } from './bindings';
 import { DiscoverDetail, DiscoverList, useDiscover } from './discover/Discover';
+import { InstalledDetail, InstalledList, useInstalled } from './installed/Installed';
 import { useAppUpdate } from './settings/useAppUpdate';
 import { Settings } from './settings/Settings';
 import { QueueCard, QueueSpace } from './queue/QueueCard';
@@ -40,7 +41,6 @@ import { UpdateList } from './updates/UpdateList';
 const LIST_WIDTH = 360;
 
 export function App() {
-  const discover = useDiscover();
   const mutations = useIsMutating();
   const { queue, add, stop, clearFinished } = useQueue();
   // Topgrade and the queue both run installers, so each waits for the other to end.
@@ -50,6 +50,8 @@ export function App() {
   const startupUpdater = useState(() => readPreferences().checkAppUpdates)[0];
   const notes = useReleaseNotes(useState(hasSavedPreferences)[0]);
   const [tab, setTab] = useState<Tab>('updates');
+  const installed = useInstalled(tab === 'installed');
+  const discover = useDiscover();
   const updates = useUpdates();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [preferences, setPreferences] = useState(readPreferences);
@@ -95,6 +97,7 @@ export function App() {
   useEffect(() => {
     const resetSelections = () => {
       discover.setSelected(null);
+      installed.setSelectedId(null);
       system.setSelected(null);
       system.setConfirm([]);
       setSelection(EMPTY_SELECTION);
@@ -166,6 +169,7 @@ export function App() {
           <aside class="flex min-h-0 flex-col">
             <TabStrip current={tab} onChange={setTab} showSystem={preferences.showSystemTab} />
             {tab === 'system' && <SystemList state={system} busy={busy} />}
+            {tab === 'installed' && <InstalledList state={installed} />}
             {tab === 'discover' && <DiscoverList state={discover} />}
             {tab === 'updates' ? (
               <UpdateList
@@ -180,6 +184,7 @@ export function App() {
           </aside>
           <main class="flex min-h-0 flex-col overflow-y-auto rounded-tl-card border-t border-l border-line bg-layer">
             {tab === 'system' && <SystemDetail state={system} busy={busy} />}
+            {tab === 'installed' && <InstalledDetail state={installed} busy={acting} />}
             {tab === 'discover' && <DiscoverDetail state={discover} busy={acting} />}
             {tab === 'updates' &&
               (selected.length > 1 ? (

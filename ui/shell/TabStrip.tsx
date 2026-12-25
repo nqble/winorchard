@@ -1,13 +1,16 @@
 /**
- * The tabs above the list (Updates, Discover, System), drawn like WinUI's SelectorBar: plain text, with a short
+ * The tabs above the list (Updates, Installed, Discover, System), drawn like WinUI's SelectorBar: plain text, with a short
  * accent bar under the selected one. Arrow keys move between tabs, as they do in WinUI.
  */
 import { t } from '../i18n/language';
-export type Tab = 'updates' | 'discover' | 'system';
+export type Tab = 'updates' | 'installed' | 'discover' | 'system';
 
 const TEXT: Record<Tab, string> = {
   get updates() {
     return t('Updates');
+  },
+  get installed() {
+    return t('Installed');
   },
   get discover() {
     return t('Discover');
@@ -17,7 +20,7 @@ const TEXT: Record<Tab, string> = {
   },
 };
 
-const TABS: Tab[] = ['updates', 'discover', 'system'];
+const TABS: Tab[] = ['updates', 'installed', 'discover', 'system'];
 
 export function TabStrip({
   current,

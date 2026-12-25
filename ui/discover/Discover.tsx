@@ -7,13 +7,13 @@ import { diagnosticText, t } from '../i18n/language';
 import { useState } from 'preact/hooks';
 import type { Package } from '../api/client';
 import { useInstalledApps, useInstalledIcons, usePackageDetails, useSearchPackages } from '../api/queries';
-import { AppIcon } from '../components/AppIcon';
+import { AppHeader } from '../components/AppHeader';
+import { AppRow } from '../components/AppRow';
 import { BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
 import { Glyph } from '../components/Glyph';
+import { InstalledAction } from '../installed/InstalledAction';
 import { QueueAction } from '../queue/QueueAction';
-import { findItem } from '../queue/queueState';
-import { useQueue } from '../queue/useQueue';
 import { DetailsCard } from '../updates/UpdateDetail';
 import { versionText } from '../updates/versions';
 
@@ -54,10 +54,6 @@ const TEXT = {
   get install() {
     return t('Install');
   },
-  get upToDate() {
-    return t('Installed and up to date');
-  },
-  updateTo: (version: string) => t('Update to {0}', version),
 };
 
 export function useDiscover() {
@@ -146,24 +142,17 @@ function SearchStatus({ state }: { state: DiscoverState }) {
 }
 
 function ResultRow({ pkg, state }: { pkg: Package; state: DiscoverState }) {
-  const selected = samePackage(state.selected, pkg);
-  const installed = installedCopy(state, pkg);
   return (
     <li class="motion-rise py-[2px]">
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={() => state.setSelected(pkg)}
-        class="relative flex w-full items-center gap-3 rounded-control px-3 py-[9px] text-left hover:bg-subtle-hover aria-pressed:bg-subtle-selected"
+      <AppRow
+        pkg={pkg}
+        icon={state.icons?.[pkg.id.toLowerCase()]}
+        detail={rowDetail(pkg)}
+        selected={samePackage(state.selected, pkg)}
+        onSelect={() => state.setSelected(pkg)}
       >
-        {selected && <span class="motion-grow-y absolute left-0 h-4 w-[3px] rounded-full bg-accent" />}
-        <AppIcon name={pkg.name} id={pkg.id} icon={state.icons?.[pkg.id.toLowerCase()]} />
-        <span class="min-w-0 grow">
-          <span class="block truncate">{pkg.name}</span>
-          <span class="block truncate text-xs text-muted">{rowDetail(pkg)}</span>
-        </span>
-        {installed && <span class="shrink-0 text-xs text-muted">{TEXT.installedLabel}</span>}
-      </button>
+        {installedCopy(state, pkg) && <span class="shrink-0 text-xs text-muted">{TEXT.installedLabel}</span>}
+      </AppRow>
     </li>
   );
 }
@@ -206,13 +195,7 @@ function CatalogEntry({ pkg, installed, busy, icon }: EntryProps) {
   const details = usePackageDetails(pkg);
   return (
     <article class="motion-rise-inside flex flex-col p-8 pt-4">
-      <header class="flex items-center gap-4">
-        <AppIcon name={pkg.name} id={pkg.id} size={64} icon={icon} />
-        <div class="min-w-0">
-          <h1 class="truncate text-[28px] leading-9 font-semibold">{pkg.name}</h1>
-          {details.data?.publisher && <p class="truncate text-muted">{details.data.publisher}</p>}
-        </div>
-      </header>
+      <AppHeader pkg={pkg} icon={icon} publisher={details.data?.publisher} />
       <dl class="mt-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         {installed && (
           <>
@@ -233,21 +216,5 @@ function CatalogEntry({ pkg, installed, busy, icon }: EntryProps) {
       <h2 class="mt-8 mb-2 font-semibold">{TEXT.details}</h2>
       <DetailsCard pkg={pkg} details={details.data} loading={details.isPending} failed={details.isError} />
     </article>
-  );
-}
-
-/** Up to date: a plain note. A newer version: Update, as on the Updates tab. */
-function InstalledAction({ installed, busy }: { installed: Package; busy: boolean }) {
-  const { queue } = useQueue();
-  // Shown from the queue until the next check has read the new version.
-  if (installed.available || findItem(queue, installed)) {
-    const text = installed.available ? TEXT.updateTo(installed.available) : TEXT.installedLabel;
-    return <QueueAction pkg={installed} action="update" text={text} busy={busy} />;
-  }
-  return (
-    <p class="mt-6 flex items-center gap-2 text-success">
-      <Glyph name="check" size={14} />
-      {TEXT.upToDate}
-    </p>
   );
 }

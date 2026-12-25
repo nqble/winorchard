@@ -217,8 +217,7 @@ impl Queue {
             }
             let outcome = if pretend {
                 std::thread::sleep(sample::RUN_TIME);
-                app.state::<Sample>()
-                    .action(&next.pkg.id, next.action == Action::Update)
+                app.state::<Sample>().action(&next.pkg.id)
             } else {
                 let before = Before::look(app, next.action, next.shortcuts);
                 let outcome = run_one(&next, &mut admin);

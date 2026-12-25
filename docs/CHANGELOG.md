@@ -3,6 +3,12 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
+## v1.1.0 — the Installed tab
+
+### ✨ New
+
+- **An Installed tab.** It lists every app on your PC, also those that didn't come from winget, with a box to find one.
+
 ## v1.0.0 — the first official release
 
 WinOrchard updates, installs and looks after your Windows apps in one window, on top of winget. Coming from the preview? Download this version once; from now on WinOrchard updates itself.

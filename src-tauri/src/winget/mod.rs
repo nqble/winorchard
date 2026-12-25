@@ -5,6 +5,7 @@
 pub mod cache;
 pub mod details;
 pub mod errors;
+mod parts;
 pub mod rank;
 
 use serde::{Deserialize, Serialize};
@@ -69,12 +70,16 @@ struct Row {
 }
 
 /// Installed apps that have a newer version, sorted by name. The same winget call lists every installed app, which is
-/// kept too (`cache::installed_file`) so Discover can say which search results are already installed.
+/// kept too (`cache::installed_file`), for the Installed tab and so Discover can mark what is already installed.
 pub fn list_updates() -> Result<Vec<Package>, String> {
     let script = format!("{PRELUDE}{LIST_INSTALLED}");
     let installed = debug::timed(
         "winget installed apps",
-        || powershell::run(&script, &[]).and_then(|json| parse_rows(&json)),
+        || {
+            powershell::run(&script, &[])
+                .and_then(|json| parse_rows(&json))
+                .map(parts::without_parts)
+        },
         |found| format!("{} found", found.len()),
     )?;
     let updates = only_updates(&installed);
