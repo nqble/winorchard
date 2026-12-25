@@ -3,7 +3,6 @@
  * and finished apps are folded into one line each, so the card stays small however long the queue is. The running app
  * is in the card's title. The card around it is in `QueueCard.tsx`.
  */
-import { useIsMutating } from '@tanstack/react-query';
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { useInstalledIcons } from '../api/queries';
@@ -12,6 +11,7 @@ import { AppIcon } from '../components/AppIcon';
 import { Button } from '../components/Button';
 import { Glyph } from '../components/Glyph';
 import { diagnosticText, t } from '../i18n/language';
+import { useToolRuns } from '../system/useToolRuns';
 import { ACTION_TEXTS } from './actionTexts';
 import { groupItems } from './queueState';
 import { useQueue } from './useQueue';
@@ -31,7 +31,7 @@ const TEXT = {
 
 /** Topgrade runs installers too, so nothing new starts beside it. */
 export function useTopgradeRuns(): boolean {
-  return useIsMutating() > 0;
+  return useToolRuns().running;
 }
 
 export function QueueList({ queue }: { queue: QueueView }) {

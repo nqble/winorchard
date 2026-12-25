@@ -1,20 +1,24 @@
 /**
  * The System tab, WinUI-style: Topgrade's tools on the left, each with a switch (only ready ones start on, see
  * `stepLook.ts`), and one "Update N tools" button; on the right, what a selected tool runs, the confirmation and
- * the log. The Topgrade work itself is in `src-tauri/src/topgrade/`.
+ * the logs (`ToolLog.tsx`). The Topgrade work itself is in `src-tauri/src/topgrade/`.
  */
 import { diagnosticText, t } from '../i18n/language';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useRef, useState } from 'preact/hooks';
-import { useRunTopgradeSteps, useStepPreview, useTopgradeAvailable, useTopgradeSteps } from '../api/queries';
-import type { Package, SystemResult, TopgradeStep } from '../bindings';
-import { BusyBar, BusyRing } from '../components/Busy';
+import { useState } from 'preact/hooks';
+import { api } from '../api/client';
+import { useStepPreview, useTopgradeAvailable, useTopgradeSteps } from '../api/queries';
+import { commands, type Package, type ToolRun, type TopgradeStep } from '../bindings';
+import { BusyRing } from '../components/Busy';
 import { Button } from '../components/Button';
 import { Glyph } from '../components/Glyph';
 import { Switch } from '../components/Switch';
 import { findItem, isPending } from '../queue/queueState';
 import { useQueue } from '../queue/useQueue';
 import { isReady, stepIcon } from './stepLook';
+import { ToolLog } from './ToolLog';
+import { findRun, progressText, startedRuns, stateText } from './toolRuns';
+import { useToolRuns } from './useToolRuns';
 
 const TEXT = {
   get scan() {
@@ -78,15 +82,6 @@ const TEXT = {
   get confirmation() {
     return t('Run the selected updates?');
   },
-  get running() {
-    return t('Updating…');
-  },
-  get done() {
-    return t('Completed');
-  },
-  get failed() {
-    return t('Failed');
-  },
 };
 
 /** Installed through the queue; when that ends, `useQueue` looks for it again. */
@@ -101,14 +96,14 @@ const TOPGRADE: Package = {
 /** `toolsOff` are the tools switched off here; they stay off after the window closed (`settings/preferences.ts`). */
 export function useSystem(active: boolean, toolsOff: string[], toggle: (id: string) => void) {
   const availability = useTopgradeAvailable(active);
-  const steps = useTopgradeSteps(active && availability.data === true);
+  const runs = useToolRuns();
+  // Topgrade can't look for tools while it updates some.
+  const steps = useTopgradeSteps(active && availability.data === true && !runs.running);
   const [selected, setSelected] = useState<TopgradeStep | null>(null);
   const [confirm, setConfirm] = useState<string[]>([]);
-  const stop = useRef(false);
-  const [stopping, setStopping] = useState(false);
-  const run = useRunTopgradeSteps(stop);
+  const [startError, setStartError] = useState('');
   const preview = useStepPreview(
-    active && !steps.isFetching && !run.isPending && confirm.length === 0 ? selected?.id : undefined,
+    active && !steps.isFetching && !runs.running && confirm.length === 0 ? selected?.id : undefined,
   );
   const { queue, add } = useQueue();
   const install = findItem(queue, TOPGRADE);
@@ -122,21 +117,16 @@ export function useSystem(active: boolean, toolsOff: string[], toggle: (id: stri
   function refresh() {
     setSelected(null);
     setConfirm([]);
+    void commands.clearToolRuns();
     if (availability.data) void steps.refetch();
     else void availability.refetch();
   }
 
   function start() {
-    if (!confirm.length || run.isPending) return;
-    stop.current = false;
-    setStopping(false);
-    run.mutate(confirm);
+    if (!confirm.length || runs.running) return;
+    setStartError('');
     setConfirm([]);
-  }
-
-  function cancelAfterStep() {
-    stop.current = true;
-    setStopping(true);
+    api.updateTools(confirm).catch((error: Error) => setStartError(error.message));
   }
 
   function installTopgrade() {
@@ -152,13 +142,12 @@ export function useSystem(active: boolean, toolsOff: string[], toggle: (id: stri
     setSelected,
     confirm,
     setConfirm,
-    run,
+    runs,
+    startError,
     preview,
-    stopping,
     toggle,
     refresh,
     start,
-    cancelAfterStep,
     install,
     installTopgrade,
   };
@@ -167,21 +156,23 @@ export function useSystem(active: boolean, toolsOff: string[], toggle: (id: stri
 type State = ReturnType<typeof useSystem>;
 
 export function SystemList({ state, busy }: { state: State; busy: boolean }) {
-  const { rows, checked, selected, setSelected, setConfirm, steps, availability, run, preview } = state;
+  const { rows, checked, selected, setSelected, setConfirm, steps, availability, runs, preview } = state;
   const blocked = busy || steps.isFetching || preview.isFetching;
   return (
     <section class="flex min-h-0 grow flex-col">
       <div class="flex items-center gap-2 px-3 py-3">
         <span class="flex grow items-center gap-2 text-sm text-muted" role="status">
           {(steps.isFetching || availability.isFetching) && <BusyRing />}
-          {steps.isFetching || availability.isFetching ? TEXT.checking : t('{0} selected', checked.length)}
+          {runs.running && progressText(runs)}
+          {!runs.running &&
+            (steps.isFetching || availability.isFetching ? TEXT.checking : t('{0} selected', checked.length))}
         </span>
         <Button square label={TEXT.scan} disabled={blocked || availability.isFetching} onClick={state.refresh}>
           <Glyph name="refresh" size={14} />
         </Button>
-        {run.isPending ? (
-          <Button disabled={state.stopping} onClick={state.cancelAfterStep}>
-            {TEXT.stop}
+        {runs.running ? (
+          <Button disabled={runs.stopping} onClick={() => void commands.stopAfterTool()}>
+            {runs.stopping ? TEXT.stopping : TEXT.stop}
           </Button>
         ) : (
           <Button variant="accent" disabled={blocked || checked.length === 0} onClick={() => setConfirm(checked)}>
@@ -203,15 +194,13 @@ export function SystemList({ state, busy }: { state: State; busy: boolean }) {
               </span>
               <span class="min-w-0">
                 <span class="block truncate">{step.name}</span>
-                <span class={`block text-xs ${isReady(step.status) ? 'text-muted' : 'text-caution'}`}>
-                  {t(step.status)}
-                </span>
+                <StepState step={step} run={findRun(runs, step.id)} />
               </span>
             </button>
             <Switch
               label={t('Include {0}', step.name)}
               checked={!!step.id && checked.includes(step.id)}
-              disabled={!step.id || !isReady(step.status) || run.isPending}
+              disabled={!step.id || !isReady(step.status) || runs.running}
               tooltip={isReady(step.status) ? undefined : TEXT.notReady}
               change={() => {
                 if (step.id) state.toggle(step.id);
@@ -224,8 +213,20 @@ export function SystemList({ state, busy }: { state: State; busy: boolean }) {
   );
 }
 
+/** How the tool's update is going, or else whether it can be updated. */
+function StepState({ step, run }: { step: TopgradeStep; run?: ToolRun }) {
+  const attention = run ? run.state === 'failed' : !isReady(step.status);
+  return (
+    <span class={`flex items-center gap-1.5 text-xs ${attention ? 'text-caution' : 'text-muted'}`}>
+      {run?.state === 'running' && <BusyRing />}
+      {run ? stateText(run) : t(step.status)}
+    </span>
+  );
+}
+
 export function SystemDetail({ state, busy }: { state: State; busy: boolean }) {
-  const { selected, preview, run, steps, availability } = state;
+  const { selected, preview, runs, steps, availability } = state;
+  const selectedRun = findRun(runs, selected?.id);
   if (availability.data === false) return <Setup state={state} busy={busy} />;
   return (
     <section class="motion-rise-inside p-8">
@@ -236,7 +237,7 @@ export function SystemDetail({ state, busy }: { state: State; busy: boolean }) {
           </span>
           <div>
             <h1 class="text-xl font-semibold">{selected.name}</h1>
-            <p class="text-muted">{t(selected.status)}</p>
+            <p class="text-muted">{selectedRun ? stateText(selectedRun) : t(selected.status)}</p>
           </div>
         </header>
       ) : (
@@ -271,7 +272,7 @@ export function SystemDetail({ state, busy }: { state: State; busy: boolean }) {
           </div>
         </div>
       )}
-      {selected?.id && (
+      {selected?.id && (preview.isFetching || preview.error || preview.data) && (
         <div class="mt-5">
           <h2 class="font-semibold">{TEXT.preview}</h2>
           <pre role="status" class="mt-2 whitespace-pre-wrap break-all text-xs text-muted select-text">
@@ -279,25 +280,18 @@ export function SystemDetail({ state, busy }: { state: State; busy: boolean }) {
           </pre>
         </div>
       )}
-      {(run.isPending || run.isError || run.data) && <h2 class="mt-5 font-semibold">{TEXT.log}</h2>}
-      {run.isPending && (
-        <>
-          <p role="status">{state.stopping ? TEXT.stopping : TEXT.running}</p>
-          <BusyBar />
-        </>
-      )}
-      {run.isError && (
-        <p role="alert" class="text-critical">
-          {diagnosticText(run.error.message)}
+      {state.startError && (
+        <p role="alert" class="mt-5 text-critical">
+          {diagnosticText(state.startError)}
         </p>
       )}
-      {run.data?.map((result) => (
-        <Log
-          key={result.id}
-          result={result}
-          label={state.rows.find((step) => step.id === result.id)?.name ?? result.id}
-        />
-      ))}
+      {selectedRun && selectedRun.state !== 'waiting' && (
+        <div class="mt-5">
+          <h2 class="font-semibold">{TEXT.log}</h2>
+          <ToolLog key={selectedRun.id} run={selectedRun} />
+        </div>
+      )}
+      {!selected && startedRuns(runs).map((run) => <RunRow key={run.id} run={run} />)}
     </section>
   );
 }
@@ -323,13 +317,25 @@ function Setup({ state, busy }: { state: State; busy: boolean }) {
   );
 }
 
-function Log({ result, label }: { result: SystemResult; label: string }) {
+/** One tool of the run. The running one and those that failed show their log without being asked. */
+function RunRow({ run }: { run: ToolRun }) {
+  const matters = run.state === 'running' || run.state === 'failed';
+  /** Null until the user opens or closes it. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const shown = chosen ?? matters;
   return (
-    <details class="mt-2 rounded-card border border-line bg-card p-3">
-      <summary>
-        {label} · {result.success ? TEXT.done : TEXT.failed}
-      </summary>
-      <pre class="mt-2 whitespace-pre-wrap break-all text-xs select-text">{result.output}</pre>
-    </details>
+    <div class="motion-rise mt-2 rounded-card border border-line bg-card p-3">
+      <button
+        type="button"
+        aria-expanded={shown}
+        class="flex w-full items-center gap-2 text-left"
+        onClick={() => setChosen(!shown)}
+      >
+        <span class="grow font-semibold">{run.name}</span>
+        {run.state === 'running' && <BusyRing />}
+        <span class={`text-xs ${run.state === 'failed' ? 'text-caution' : 'text-muted'}`}>{stateText(run)}</span>
+      </button>
+      {shown && <ToolLog run={run} />}
+    </div>
   );
 }

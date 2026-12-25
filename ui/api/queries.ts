@@ -2,7 +2,7 @@
  * Data the window shows, through TanStack Query: it caches results, tracks loading and errors, and refreshes what
  * an action made stale. Updating and installing go through the queue (queue/useQueue.tsx). One hook per kind of data; screens use only these.
  */
-import { QueryClient, useMutation, useQuery } from '@tanstack/react-query';
+import { QueryClient, useQuery } from '@tanstack/react-query';
 import { commands } from '../bindings';
 import { api, type Package } from './client';
 import { KEEP_LAST_ANSWER, QUERY_DEFAULTS } from './queryDefaults';
@@ -87,26 +87,8 @@ export function useTopgradeSteps(active: boolean) {
 export function useStepPreview(id: string | null | undefined) {
   return useQuery({
     queryKey: ['topgrade-preview', id],
-    queryFn: () => api.runTopgradeStep(id!, true),
+    queryFn: () => api.previewTool(id!),
     enabled: !!id,
-  });
-}
-
-export function useRunTopgradeSteps(stop: { current: boolean }) {
-  return useMutation({
-    mutationFn: async (ids: string[]) => {
-      const results = [];
-      for (const id of ids) {
-        if (stop.current) break;
-        try {
-          const result = await api.runTopgradeStep(id, false);
-          results.push({ id, ...result });
-        } catch (error) {
-          results.push({ id, success: false, output: String(error) });
-        }
-      }
-      return results;
-    },
   });
 }
 

@@ -9,6 +9,7 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
 - **An Installed tab.** It lists every app on your PC, also those that didn't come from winget, with a box to find one.
 - **Uninstall apps** from that tab, one after another in the queue. WinOrchard says beforehand if the app is open or others may need it, and checks afterwards that it is really gone.
+- **Watch tools update.** The System tab shows how each tool is doing, with its output as it comes, and can stop one that hangs.
 
 ### 🛠 Improved
 

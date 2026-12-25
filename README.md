@@ -81,7 +81,7 @@ Search the winget catalog and install with one click. Apps you already have say 
 
 Update your other tools (Scoop, npm, pip, Rust, .NET, WSL and more) through
 [Topgrade](https://github.com/topgrade-rs/topgrade), which WinOrchard can install for you. See what each tool runs before
-it runs.
+it runs, and watch its output while it does.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/system-dark.png">

@@ -5,7 +5,6 @@
  * queue of updates and installs lies over the bottom right corner (queue/QueueCard.tsx).
  */
 import { setLanguage, t } from './i18n/language';
-import { useIsMutating } from '@tanstack/react-query';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Package } from './api/client';
@@ -31,6 +30,7 @@ import { TabStrip, type Tab } from './shell/TabStrip';
 import { useBackground } from './shell/useBackground';
 import { toggled } from './system/stepLook';
 import { SystemDetail, SystemList, useSystem } from './system/System';
+import { useToolRuns } from './system/useToolRuns';
 import { TitleBar } from './shell/TitleBar';
 import { clickSelection, EMPTY_SELECTION, keepListed, type Modifiers, type Selection } from './updates/selection';
 import { SelectionView } from './updates/SelectionView';
@@ -41,10 +41,10 @@ import { UpdateList } from './updates/UpdateList';
 const LIST_WIDTH = 360;
 
 export function App() {
-  const mutations = useIsMutating();
   const { queue, add, stop, clearFinished } = useQueue();
   // Topgrade and the queue both run installers, so each waits for the other to end.
-  const acting = mutations > 0;
+  const toolRuns = useToolRuns();
+  const acting = toolRuns.running;
   const busy = queue.running || acting;
   const appUpdate = useAppUpdate(busy);
   const startupUpdater = useState(() => readPreferences().checkAppUpdates)[0];
@@ -102,6 +102,7 @@ export function App() {
       system.setConfirm([]);
       setSelection(EMPTY_SELECTION);
       clearFinished();
+      void commands.clearToolRuns();
     };
     window.addEventListener('winorchard:sample-mode', resetSelections);
     return () => window.removeEventListener('winorchard:sample-mode', resetSelections);
@@ -131,10 +132,10 @@ export function App() {
   };
 
   const selected = packages.filter((p) => selection.ids.includes(p.id));
-  const quitPrompt = useBackground(queue, acting, appUpdate.active, preferences.language, () => {
+  const quitPrompt = useBackground(queue, toolRuns, appUpdate.active, preferences.language, () => {
     appUpdate.cancel();
     if (queue.running) stop();
-    if (system.run.isPending) system.cancelAfterStep();
+    if (toolRuns.running) void commands.stopAfterTool();
   });
   // A question about quitting comes first; the notes return after it.
   const notesOpen = notes.open && !quitPrompt;
