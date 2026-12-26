@@ -59,6 +59,26 @@ pub fn keep_leftovers(leftovers: State<'_, Arc<Leftovers>>, list: u32) {
     leftovers.keep(list);
 }
 
+/// Removes the ticked rows; each has its number on the list. `None` when the list is gone meanwhile.
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_leftovers(
+    leftovers: State<'_, Arc<Leftovers>>,
+    list: u32,
+    items: Vec<u32>,
+) -> Result<Option<LeftBehind>, String> {
+    let leftovers = Arc::clone(&leftovers);
+    on_worker(move || leftovers.remove(list, &items)).await
+}
+
+/// Puts back everything that was removed from a list.
+#[tauri::command]
+#[specta::specta]
+pub async fn undo_leftovers(leftovers: State<'_, Arc<Leftovers>>, list: u32) -> Result<Option<LeftBehind>, String> {
+    let leftovers = Arc::clone(&leftovers);
+    on_worker(move || leftovers.undo(list)).await
+}
+
 /// Shows a folder or shortcut in File Explorer.
 #[tauri::command]
 #[specta::specta]

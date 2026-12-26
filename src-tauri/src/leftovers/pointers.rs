@@ -58,12 +58,8 @@ impl Pointer {
         // Windows' answer has to be a clear no: a drive that is asleep or locked isn't a program that is gone.
         let is_gone = matches!(program.try_exists(), Ok(false)) && has_drive(&program);
         (is_own && is_gone).then(|| Leftover {
-            number: 0,
-            kind: self.kind,
-            place: self.full_place(),
-            reason: Reason::OpensNothing,
             program: Some(program.to_string_lossy().into_owned()),
-            bytes: None,
+            ..Leftover::new(self.kind, self.full_place(), Reason::OpensNothing)
         })
     }
 
@@ -81,21 +77,24 @@ impl Pointer {
     }
 }
 
+/// Startup entries and App Paths lie in one key each: anything else isn't one, whatever it is called.
+fn name_in<'a>(key: &str, place: &'a str) -> Option<&'a str> {
+    let name = place.strip_prefix(&format!(r"HKEY_CURRENT_USER\{key}\"))?;
+    (!name.is_empty() && !name.contains('\\')).then_some(name)
+}
+
 /// Looks again at one that was found earlier.
 pub fn still_opens_nothing(leftover: &Leftover) -> bool {
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let is_there = match leftover.kind {
         Kind::Shortcut => Path::new(&leftover.place).is_file(),
         Kind::Task => task_file(&leftover.place).is_some_and(|file| file.is_file()),
-        Kind::Startup => {
-            let name = leftover.place.rsplit('\\').next().unwrap_or_default();
-            user.open_subkey(STARTUP)
-                .is_ok_and(|key| key.get_raw_value(name).is_ok())
-        }
-        Kind::AppPath => {
-            let name = leftover.place.rsplit('\\').next().unwrap_or_default();
-            user.open_subkey(format!(r"{APP_PATHS}\{name}")).is_ok()
-        }
+        Kind::Startup => name_in(STARTUP, &leftover.place).is_some_and(|name| {
+            let key = user.open_subkey(STARTUP);
+            key.is_ok_and(|key| key.get_raw_value(name).is_ok())
+        }),
+        Kind::AppPath => name_in(APP_PATHS, &leftover.place)
+            .is_some_and(|name| user.open_subkey(format!(r"{APP_PATHS}\{name}")).is_ok()),
         Kind::Folder | Kind::RegistryKey => false,
     };
     let program = leftover.program.as_deref().map(Path::new);
@@ -159,6 +158,23 @@ mod tests {
         );
         assert_eq!(left.program.as_deref(), program.to_str());
         assert!(!still_opens_nothing(&left), "no such entry in the registry");
+    }
+
+    #[test]
+    fn only_what_lies_directly_in_windows_own_key_is_a_startup_entry() {
+        let run = format!(r"HKEY_CURRENT_USER\{STARTUP}");
+        assert_eq!(
+            name_in(STARTUP, &format!(r"{run}\Example Player")),
+            Some("Example Player")
+        );
+        for place in [
+            format!(r"{run}\"),
+            format!(r"{run}\a\b"),
+            run,
+            r"HKEY_CURRENT_USER\Software\Example".into(),
+        ] {
+            assert_eq!(name_in(STARTUP, &place), None, "{place}");
+        }
     }
 
     #[test]

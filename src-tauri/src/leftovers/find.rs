@@ -96,13 +96,9 @@ fn registry_keys(entry: &Entry, places: &Places, guard: &Guard) -> Vec<Leftover>
     let paths = paths.map(|name| format!(r"{}\{name}", places.registry));
     paths
         .filter(|path| user.open_subkey(path).is_ok())
-        .map(|path| Leftover {
-            number: 0,
-            kind: Kind::RegistryKey,
-            place: format!(r"HKEY_CURRENT_USER\{path}"),
-            reason: Reason::NamedAfterApp,
-            program: None,
-            bytes: None,
+        .map(|path| {
+            let place = format!(r"HKEY_CURRENT_USER\{path}");
+            Leftover::new(Kind::RegistryKey, place, Reason::NamedAfterApp)
         })
         .collect()
 }
@@ -129,13 +125,10 @@ fn names_to_try(entry: &Entry, guard: &Guard) -> Vec<String> {
 
 fn describe(folder: &Path, reason: Reason) -> Leftover {
     let contents = Contents::of(folder);
+    let reason = if contents.has_files { reason } else { Reason::Empty };
     Leftover {
-        number: 0,
-        kind: Kind::Folder,
-        place: folder.to_string_lossy().into_owned(),
-        reason: if contents.has_files { reason } else { Reason::Empty },
-        program: None,
         bytes: contents.bytes.filter(|_| contents.has_files),
+        ..Leftover::new(Kind::Folder, folder.to_string_lossy().into_owned(), reason)
     }
 }
 

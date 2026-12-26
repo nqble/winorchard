@@ -37,6 +37,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             uninstall::open_windows_apps,
             uninstall::left_behind,
             uninstall::keep_leftovers,
+            uninstall::remove_leftovers,
+            uninstall::undo_leftovers,
             uninstall::show_leftover,
             queue::queue,
             queue::add_to_queue,

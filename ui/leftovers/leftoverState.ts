@@ -1,5 +1,5 @@
 /** What the Left behind page says about each row, and in which group it is. Pure logic, used by `Leftovers.tsx`. */
-import type { LeftBehind, Leftover } from '../bindings';
+import type { LeftBehind, Leftover, Problem } from '../bindings';
 import { t } from '../i18n/language.ts';
 import { isSameApp } from '../installed/installedList.ts';
 
@@ -9,6 +9,61 @@ const KB = 1024;
 export function groupLeftovers(items: Leftover[]): Record<'unused' | 'data', Leftover[]> {
   const isUnused = (item: Leftover) => item.reason === 'empty' || item.reason === 'opensNothing';
   return { unused: items.filter(isUnused), data: items.filter((item) => !isUnused(item)) };
+}
+
+/** The app's own folder with files in it may hold the person's own: Rust refuses to remove it, so it has no box. */
+export function canRemove(item: Leftover): boolean {
+  return item.reason !== 'installedHere';
+}
+
+/** Only what nothing uses any more. Settings and data wait for the person to choose them. */
+export function tickedAtFirst(items: Leftover[]): number[] {
+  return groupLeftovers(items).unused.map((item) => item.number);
+}
+
+/** For the row in the list of apps, and Remove's button. */
+export function countItems(count: number): string {
+  return count === 1 ? t('1 item') : t('{0} items', count);
+}
+
+export function removedCount(count: number): string {
+  return count === 1 ? t('1 item removed') : t('{0} items removed', count);
+}
+
+/** What a removal came to: "2 items removed. Files are in the Recycle Bin." Empty when nothing was removed. */
+export function removedText(removed: Leftover[]): string {
+  if (removed.length === 0) return '';
+  const count = removedCount(removed.length);
+  return removed.some(isInExplorer) ? t('{0}. Files are in the Recycle Bin.', count) : count;
+}
+
+/** How many rows a removal or Undo couldn't do. */
+export function failedText({ items, removed }: LeftBehind): string {
+  const failed = (list: Leftover[]) => list.filter((item) => item.problem).length;
+  const [stayed, notBack] = [failed(items), failed(removed)];
+  if (notBack > 0)
+    return notBack === 1 ? t("1 item couldn't be put back.") : t("{0} items couldn't be put back.", notBack);
+  if (stayed > 0) return stayed === 1 ? t("1 item couldn't be removed.") : t("{0} items couldn't be removed.", stayed);
+  return '';
+}
+
+export function problemText(problem: Problem): string {
+  switch (problem) {
+    case 'changed':
+      return t('It has changed since, so it stays.');
+    case 'inUse':
+      return t('A program is using it. Close the program and try again.');
+    case 'tooBig':
+      return t('Too big for the Recycle Bin, so it stays.');
+    case 'noWayBack':
+      return t("Removing it couldn't be undone, so it stays.");
+    case 'inTheWay':
+      return t('Something else is there now.');
+    case 'notInBin':
+      return t('No longer in the Recycle Bin.');
+    case 'refused':
+      return t("Windows didn't allow it.");
+  }
 }
 
 export function findList(lists: LeftBehind[], id: string): LeftBehind | null {

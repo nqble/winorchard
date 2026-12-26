@@ -1,15 +1,21 @@
 //! What an uninstalled app left behind. The queue looks before and after an uninstall (`Before`): the entry that left
 //! Windows' list of programs is the app, and its details say where to look (`find.rs`). The lists are kept until the
-//! person has dealt with them, also over a restart. Nothing is removed here, or anywhere yet: see
-//! `docs/proposals/uninstall.md`.
+//! person has dealt with them, also over a restart. What they tick is removed (`remove.rs`) and can come back (`undo.rs`).
+//! The reasoning is in `docs/proposals/uninstall.md`.
 
 mod find;
 mod folders;
 mod guard;
+mod journal;
 pub mod lists;
 mod names;
 mod pointers;
+mod recycle_bin;
+mod registry;
+mod remove;
 pub mod samples;
+mod tasks;
+mod undo;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -53,6 +59,25 @@ pub enum Reason {
     NamedAfterApp,
 }
 
+/// Why it is still there after Remove, or still gone after Undo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Problem {
+    /// Not what was shown any more: something is in the empty folder, or another app uses it.
+    Changed,
+    InUse,
+    /// Windows would have deleted it for good.
+    TooBig,
+    /// It couldn't be saved, so it wasn't removed.
+    NoWayBack,
+    /// Undo: something is there again.
+    InTheWay,
+    /// Undo: the Recycle Bin was emptied.
+    NotInBin,
+    /// Windows said no.
+    Refused,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Leftover {
@@ -66,6 +91,22 @@ pub struct Leftover {
     pub program: Option<String>,
     /// How much lies in a folder, if that could be counted.
     pub bytes: Option<f64>,
+    /// What came of the last try to remove it or put it back.
+    pub problem: Option<Problem>,
+}
+
+impl Leftover {
+    fn new(kind: Kind, place: String, reason: Reason) -> Self {
+        Self {
+            number: 0,
+            kind,
+            place,
+            reason,
+            program: None,
+            bytes: None,
+            problem: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -76,8 +117,13 @@ pub struct LeftBehind {
     pub app: Package,
     /// How Windows listed the app: if that comes back, the app is installed again.
     pub listed_as: String,
-    /// Empty: WinOrchard looked, and nothing stayed.
+    /// Empty: WinOrchard looked and nothing stayed, or all of it was removed.
     pub items: Vec<Leftover>,
+    /// What Undo can put back.
+    pub removed: Vec<Leftover>,
+    /// The file that says how (`journal.rs`), once something was removed.
+    #[specta(skip)]
+    journal: Option<String>,
 }
 
 /// What an uninstall left, on its way to a list.

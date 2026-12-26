@@ -106,7 +106,7 @@ export function InstalledList({ state }: { state: InstalledState }) {
       </div>
       <div class="min-h-0 grow overflow-y-auto">
         <LeftBehindList
-          lists={state.lists.filter((list) => list.items.length > 0)}
+          lists={state.lists.filter((list) => list.items.length > 0 || list.removed.length > 0)}
           selected={state.left}
           onSelect={(app) => setSelectedId(app.id)}
         />

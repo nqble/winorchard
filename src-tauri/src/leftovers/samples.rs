@@ -1,6 +1,6 @@
 //! Made-up leftovers for sample mode, one app for each look of the page. None of the places exists.
 
-use super::{Kind, Leftover, Reason, Stayed};
+use super::{Kind, Leftover, Problem, Reason, Stayed};
 use crate::sample;
 use crate::winget::Package;
 
@@ -22,15 +22,17 @@ pub fn of(app: &Package) -> Option<Stayed> {
     })
 }
 
+/// The settings folder is in use, to see how that looks; the rest goes.
+pub fn problem(item: &Leftover) -> Option<Problem> {
+    let is_settings = item.kind == Kind::Folder && item.reason == Reason::NamedAfterApp;
+    is_settings.then_some(Problem::InUse)
+}
+
 fn every_kind() -> Vec<Leftover> {
     const PROGRAM: &str = r"C:\Users\Sample\AppData\Local\Programs\Orchard Printer\printer.exe";
     let opened = |kind, place: &str| Leftover {
-        number: 0,
-        kind,
-        place: place.into(),
-        reason: Reason::OpensNothing,
         program: Some(PROGRAM.into()),
-        bytes: None,
+        ..Leftover::new(kind, place.into(), Reason::OpensNothing)
     };
     vec![
         folder(
@@ -52,24 +54,17 @@ fn every_kind() -> Vec<Leftover> {
             Reason::NamedAfterApp,
             Some(12_400_000.0),
         ),
-        Leftover {
-            number: 0,
-            kind: Kind::RegistryKey,
-            place: r"HKEY_CURRENT_USER\Software\Orchard\Printer".into(),
-            reason: Reason::NamedAfterApp,
-            program: None,
-            bytes: None,
-        },
+        Leftover::new(
+            Kind::RegistryKey,
+            r"HKEY_CURRENT_USER\Software\Orchard\Printer".into(),
+            Reason::NamedAfterApp,
+        ),
     ]
 }
 
 fn folder(place: &str, reason: Reason, bytes: Option<f64>) -> Leftover {
     Leftover {
-        number: 0,
-        kind: Kind::Folder,
-        place: place.into(),
-        reason,
-        program: None,
         bytes,
+        ..Leftover::new(Kind::Folder, place.into(), reason)
     }
 }
