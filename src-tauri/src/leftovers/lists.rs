@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use super::guard::Guard;
-use super::{Kind, LeftBehind, Stayed, find, names, other_apps};
-use crate::uninstall::entries;
+use super::journal::{self, Journal};
+use super::{Kind, LeftBehind, Leftover, Problem, Reason, Stayed, find, names, other_apps, remove, samples, undo};
+use crate::uninstall::entries::{self, Entry};
 use crate::winget::Package;
 use crate::{app_info, debug, sample};
 
@@ -15,6 +16,8 @@ use crate::{app_info, debug, sample};
 #[derive(Default)]
 pub struct Leftovers {
     lists: Mutex<Option<Vec<LeftBehind>>>,
+    /// One removal or Undo at a time. The lists stay free meanwhile: it can take seconds.
+    working: Mutex<()>,
 }
 
 impl Leftovers {
@@ -32,6 +35,8 @@ impl Leftovers {
                 app: app.clone(),
                 listed_as: stayed.listed_as,
                 items,
+                removed: Vec::new(),
+                journal: None,
             });
         });
     }
@@ -61,6 +66,53 @@ impl Leftovers {
         })
     }
 
+    /// Removes the ticked rows of a list. Returns the list as it is then: what stayed says why.
+    pub fn remove(&self, number: u32, ticked: &[u32]) -> Option<LeftBehind> {
+        let _one_at_a_time = self.working.lock().unwrap_or_else(|error| error.into_inner());
+        // The journal's name is saved first: after a crash, the list still leads to it.
+        let list = self.edit(number, |list| {
+            if !sample::is_sample_id(&list.app.id) {
+                list.journal.get_or_insert_with(journal::new_name);
+            }
+            list.clone()
+        })?;
+        let is_ticked = |item: &Leftover| ticked.contains(&item.number) && item.reason != Reason::InstalledHere;
+        let chosen: Vec<Leftover> = list.items.iter().filter(|item| is_ticked(item)).cloned().collect();
+        let (stayed, removed) = match &list.journal {
+            Some(name) => remove_for_real(&list, name, chosen),
+            None => remove_samples(&list, chosen),
+        };
+        self.edit(number, |list| {
+            let is_gone = |item: &Leftover| removed.iter().any(|gone| gone.number == item.number);
+            list.items
+                .retain(|item| !is_gone(item) && !stayed.iter().any(|other| other.number == item.number));
+            list.items.extend(stayed);
+            list.items.sort_by_key(|item| item.number);
+            list.removed = removed;
+            list.clone()
+        })
+    }
+
+    /// Puts back what was removed from a list. What isn't back stays in `removed` and says why.
+    pub fn undo(&self, number: u32) -> Option<LeftBehind> {
+        let _one_at_a_time = self.working.lock().unwrap_or_else(|error| error.into_inner());
+        let list = self.edit(number, |list| list.clone())?;
+        let (back, removed) = match &list.journal {
+            Some(name) => undo_for_real(&list, name),
+            None => (list.removed, Vec::new()),
+        };
+        self.edit(number, |list| {
+            list.items
+                .retain(|item| !back.iter().any(|other| other.number == item.number));
+            list.items.extend(back);
+            list.items.sort_by_key(|item| item.number);
+            // What an earlier Remove couldn't do isn't news any more.
+            list.items.iter_mut().for_each(|item| item.problem = None);
+            list.removed = removed;
+            list.clone()
+        })
+    }
+
     /// The folder or file to show in File Explorer. `None` for what isn't one, or is gone.
     pub fn path(&self, number: u32, item: u32) -> Option<PathBuf> {
         self.change(|lists| {
@@ -69,6 +121,10 @@ impl Leftovers {
             let is_file = matches!(item.kind, Kind::Folder | Kind::Shortcut) && !sample::is_sample_id(&list.app.id);
             is_file.then(|| PathBuf::from(&item.place)).filter(|path| path.exists())
         })
+    }
+
+    fn edit<T>(&self, number: u32, edit: impl FnOnce(&mut LeftBehind) -> T) -> Option<T> {
+        self.change(|lists| lists.iter_mut().find(|list| list.number == number).map(edit))
     }
 
     fn change<T>(&self, edit: impl FnOnce(&mut Vec<LeftBehind>) -> T) -> T {
@@ -85,23 +141,89 @@ impl Leftovers {
     }
 }
 
+/// What stayed, and all that is in the journal now.
+fn remove_for_real(list: &LeftBehind, name: &str, chosen: Vec<Leftover>) -> (Vec<Leftover>, Vec<Leftover>) {
+    journal::delete_old(&journal_folder());
+    let stays = |item, problem| Leftover {
+        problem: Some(problem),
+        ..item
+    };
+    let Some(mut journal) = open_journal(name) else {
+        let stayed = chosen.into_iter().map(|item| stays(item, Problem::NoWayBack));
+        return (stayed.collect(), list.removed.clone());
+    };
+    let entries = entries::all();
+    let is_back = is_back(list, &entries);
+    let guard = Guard::of_this_pc(entries, other_apps(&list.app));
+    let ticked = chosen.len();
+    let is_taken = |item: &Leftover| is_back || is_name_taken(&list.listed_as, item, &guard);
+    let (taken, free): (Vec<_>, Vec<_>) = chosen.into_iter().partition(is_taken);
+    let mut stayed = remove::remove(free, &mut journal, &guard);
+    stayed.extend(taken.into_iter().map(|item| stays(item, Problem::Changed)));
+    let problems: Vec<_> = stayed.iter().map(|item| (item.kind, item.problem)).collect();
+    let removed = ticked - stayed.len();
+    debug::log(&format!(
+        "Removed {removed} of {ticked} leftovers; stayed: {problems:?}"
+    ));
+    (stayed, journal.items())
+}
+
+/// What is back, and what the journal still has.
+fn undo_for_real(list: &LeftBehind, name: &str) -> (Vec<Leftover>, Vec<Leftover>) {
+    let Some(mut journal) = open_journal(name) else {
+        return (Vec::new(), list.removed.clone());
+    };
+    let back = undo::undo(&mut journal);
+    debug::log(&format!("Put back {}, not {}", back.len(), journal.steps.len()));
+    (back, journal.items())
+}
+
+fn open_journal(name: &str) -> Option<Journal> {
+    let journal = Journal::open(journal_folder().join(name));
+    let report = |error| debug::problem(&format!("Reading what was removed failed: {error}"));
+    journal.map_err(report).ok()
+}
+
+fn remove_samples(list: &LeftBehind, chosen: Vec<Leftover>) -> (Vec<Leftover>, Vec<Leftover>) {
+    let chosen = chosen.into_iter().map(|item| Leftover {
+        problem: samples::problem(&item),
+        ..item
+    });
+    let (stayed, gone): (Vec<_>, Vec<_>) = chosen.partition(|item| item.problem.is_some());
+    (stayed, [list.removed.clone(), gone].concat())
+}
+
 fn is_of(list: &LeftBehind, id: &str) -> bool {
     list.app.id.eq_ignore_ascii_case(id)
 }
 
+fn is_back(list: &LeftBehind, entries: &[Entry]) -> bool {
+    let name = names::app(&list.listed_as);
+    let mut listed = entries.iter();
+    listed.any(|entry| names::is_same(names::app(&entry.name), name))
+}
+
+/// Another app came that may use what is named after this one.
+fn is_name_taken(listed_as: &str, item: &Leftover, guard: &Guard) -> bool {
+    item.reason == Reason::NamedAfterApp && !guard.is_name_free(listed_as)
+}
+
 fn refresh(lists: &mut Vec<LeftBehind>) {
     let entries = entries::all();
-    let is_back = |list: &LeftBehind| {
-        let name = names::app(&list.listed_as);
-        entries
-            .iter()
-            .any(|entry| names::is_same(names::app(&entry.name), name))
-    };
-    lists.retain(|list| sample::is_sample_id(&list.app.id) || !is_back(list));
+    lists.retain(|list| sample::is_sample_id(&list.app.id) || !is_back(list, &entries));
     for list in lists.iter_mut().filter(|list| !sample::is_sample_id(&list.app.id)) {
         let guard = Guard::of_this_pc(entries.clone(), other_apps(&list.app));
-        list.items.retain(|item| find::is_still_there(item, &guard));
+        list.items
+            .retain(|item| find::is_still_there(item, &guard) && !is_name_taken(&list.listed_as, item, &guard));
+        // The journal knows best: WinOrchard may have stopped before it could note this in the list.
+        if let Some(journal) = list.journal.as_deref().and_then(open_journal) {
+            list.removed = journal.items();
+        }
     }
+}
+
+fn journal_folder() -> PathBuf {
+    app_info::data_dir().join("removed")
 }
 
 fn default_file() -> PathBuf {
@@ -123,7 +245,8 @@ fn save(file: &Path, lists: &[LeftBehind]) {
     if cfg!(test) && file == default_file() {
         return;
     }
-    let worth_keeping = |list: &&LeftBehind| !list.items.is_empty() && !sample::is_sample_id(&list.app.id);
+    let worth_keeping =
+        |list: &&LeftBehind| (!list.items.is_empty() || list.journal.is_some()) && !sample::is_sample_id(&list.app.id);
     let kept: Vec<&LeftBehind> = lists.iter().filter(worth_keeping).collect();
     let new = file.with_extension("new");
     let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
@@ -136,7 +259,6 @@ fn save(file: &Path, lists: &[LeftBehind]) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Leftover, samples};
     use super::*;
 
     fn package(id: &str, name: &str) -> Package {
@@ -170,6 +292,40 @@ mod tests {
     }
 
     #[test]
+    fn ticked_rows_go_and_undo_brings_them_back() {
+        let leftovers = Leftovers::default();
+        let app = package("WinOrchard.Sample.Printer", "Printer");
+        leftovers.add(&app, samples::of(&app).unwrap());
+        let numbers = |items: &[Leftover]| items.iter().map(|item| item.number).collect::<Vec<_>>();
+
+        let list = leftovers.remove(1, &[1, 3, 99]).unwrap();
+        assert_eq!(
+            (numbers(&list.items), numbers(&list.removed)),
+            (vec![2, 4, 5, 6], vec![1, 3])
+        );
+        let list = leftovers.remove(1, &[3, 5, 6]).unwrap();
+        assert_eq!(
+            (numbers(&list.items), numbers(&list.removed)),
+            (vec![2, 4, 5], vec![1, 3, 6])
+        );
+        assert_eq!(list.items[2].problem, Some(Problem::InUse));
+        assert_eq!(leftovers.remove(2, &[1]), None, "no such list");
+
+        let list = leftovers.undo(1).unwrap();
+        assert_eq!((numbers(&list.items), list.removed.len()), (vec![1, 2, 3, 4, 5, 6], 0));
+        assert!(list.items.iter().all(|item| item.problem.is_none()));
+    }
+
+    #[test]
+    fn a_folder_the_app_was_installed_in_cant_be_removed() {
+        let leftovers = Leftovers::default();
+        let app = package("WinOrchard.Sample.Viewer", "Viewer");
+        leftovers.add(&app, samples::of(&app).unwrap());
+        let list = leftovers.remove(1, &[1]).unwrap();
+        assert_eq!((list.items.len(), list.removed.len()), (1, 0));
+    }
+
+    #[test]
     fn only_real_lists_with_something_on_them_are_saved() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("leftovers.json");
@@ -180,6 +336,8 @@ mod tests {
             app: package(id, id),
             listed_as: id.into(),
             items: items.to_vec(),
+            removed: Vec::new(),
+            journal: None,
         };
         let real = list(1, "Example.Player", &items);
         save(

@@ -61,7 +61,8 @@ ones and retry failed ones. Close the window and they carry on in the notificati
 ### Installed
 
 See every app on your PC, also those that didn't come from winget, and uninstall the ones you no longer need. WinOrchard
-asks first, says if the app is open or others may need it, and checks afterwards that it is really gone.
+asks first, says if the app is open or others may need it, and checks afterwards that it is really gone. Then it shows what
+the app left behind: tick what should go, and Undo puts it back.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/installed-dark.png">
@@ -123,6 +124,7 @@ WinOrchard updates itself in one click. A preview version (0.1.0) doesn't: downl
 **Is it safe?** It's open source, and official downloads come only from the Releases page.
 
 - It only runs winget with apps it showed you. What you type is passed on as data, never as a script.
+- After an uninstall it removes only what you tick, and nothing that couldn't be put back. Files go to the Recycle Bin.
 - Its administrator helper only updates the apps you chose, then closes. If you turn shortcuts off, a second prompt only
   deletes new shortcuts from the folders all accounts share.
 - It never runs Windows Update through Topgrade.
@@ -138,7 +140,7 @@ SmartScreen's warning only means the download isn't signed. An **antivirus detec
 
 ## Roadmap
 
-- Clean up what uninstalled apps leave behind, with Undo, in the spirit of Pearcleaner ([proposal](docs/proposals/uninstall.md)).
+- Also clean up leftovers that need administrator rights ([proposal](docs/proposals/uninstall.md)).
 - Say when an install or update makes an app start with Windows, and offer to turn that off.
 - When an update fails, offer the fix, not only the reason.
 

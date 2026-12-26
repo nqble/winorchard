@@ -218,6 +218,28 @@ async keepLeftovers(list: number) : Promise<void> {
     await TAURI_INVOKE("keep_leftovers", { list });
 },
 /**
+ * Removes the ticked rows; each has its number on the list. `None` when the list is gone meanwhile.
+ */
+async removeLeftovers(list: number, items: number[]) : Promise<Result<LeftBehind | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_leftovers", { list, items }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Puts back everything that was removed from a list.
+ */
+async undoLeftovers(list: number) : Promise<Result<LeftBehind | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("undo_leftovers", { list }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Shows a folder or shortcut in File Explorer.
  */
 async showLeftover(list: number, item: number) : Promise<Result<null, string>> {
@@ -343,9 +365,13 @@ number: number; app: Package;
  */
 listedAs: string; 
 /**
- * Empty: WinOrchard looked, and nothing stayed.
+ * Empty: WinOrchard looked and nothing stayed, or all of it was removed.
  */
-items: Leftover[] }
+items: Leftover[]; 
+/**
+ * What Undo can put back.
+ */
+removed: Leftover[] }
 export type Leftover = { 
 /**
  * Stays the same while its list is kept; the window names a row by it. 0 until it is on a list.
@@ -362,7 +388,11 @@ program: string | null;
 /**
  * How much lies in a folder, if that could be counted.
  */
-bytes: number | null }
+bytes: number | null; 
+/**
+ * What came of the last try to remove it or put it back.
+ */
+problem: Problem | null }
 /**
  * Lines that replace everything from line number `from` on. Lines are counted from the start of the run.
  */
@@ -404,6 +434,34 @@ available: string | null;
  */
 source: string }
 export type PendingApp = { id: string; name: string }
+/**
+ * Why it is still there after Remove, or still gone after Undo.
+ */
+export type Problem = 
+/**
+ * Not what was shown any more: something is in the empty folder, or another app uses it.
+ */
+"changed" | "inUse" | 
+/**
+ * Windows would have deleted it for good.
+ */
+"tooBig" | 
+/**
+ * It couldn't be saved, so it wasn't removed.
+ */
+"noWayBack" | 
+/**
+ * Undo: something is there again.
+ */
+"inTheWay" | 
+/**
+ * Undo: the Recycle Bin was emptied.
+ */
+"notInBin" | 
+/**
+ * Windows said no.
+ */
+"refused"
 /**
  * Sent to the window after every change.
  */

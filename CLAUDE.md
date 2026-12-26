@@ -27,7 +27,9 @@ When two principles conflict, the higher one wins.
 
 1. **Safe with the user's PC.** WinOrchard installs software, sometimes as administrator. It only ever runs winget
    with ids it showed the user, passes anything typed as environment variables (never inside script text), and never
-   changes Windows or firewall settings. Anything that runs elevated accepts only an explicit list of ids.
+   changes Windows or firewall settings. Anything that runs elevated accepts only an explicit list of ids. The one
+   thing it removes by itself is what the person ticked of an uninstalled app's leftovers, and only what Undo can put
+   back (`leftovers/remove.rs`).
 2. **Readable by a newcomer.** Write for a developer who knows TypeScript or Rust but has never seen this project:
    they should understand a file by reading it top to bottom. Prefer obvious code over clever code.
 3. **Fast and light.** About 0% CPU when idle (no timers or polling outside a running batch); winget calls run off

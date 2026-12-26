@@ -77,7 +77,8 @@ pub fn may_delete(path: &Path) -> bool {
     true
 }
 
-fn wide(path: &Path) -> Vec<u16> {
+/// The path as Windows wants it: UTF-16, with a zero at the end.
+pub fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 

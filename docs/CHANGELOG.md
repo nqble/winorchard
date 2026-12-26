@@ -3,11 +3,13 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
-## v1.2.0 — what uninstalled apps leave behind
+## v1.2.0 — cleaning up after uninstalled apps
 
 ### ✨ New
 
-- **See what an app left behind.** After an uninstall, its page lists shortcuts, startup entries and scheduled tasks that open nothing anymore, empty folders, and folders and registry keys with its settings and data. WinOrchard removes none of it: you decide what to delete.
+- **Clean up what an app left behind.** After an uninstall, its page lists shortcuts, startup entries and scheduled tasks that open nothing anymore, empty folders, and folders and registry keys with its settings and data. Tick what should go and press Remove. Settings and data are never ticked for you.
+- **Undo puts it all back.** Files go to the Recycle Bin; registry keys, startup entries and tasks are saved first. What couldn't be put back isn't removed.
+- **Your own files stay.** If the app's folder still has files in it, WinOrchard shows it but never removes it.
 
 ## v1.1.0 — the Installed tab, and uninstalling
 

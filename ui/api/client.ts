@@ -23,6 +23,8 @@ export const api = {
   installedApps: () => commands.installedApps(),
   uninstallFacts: (pkg: Package) => unwrap(commands.uninstallFacts(pkg)),
   leftBehind: () => unwrap(commands.leftBehind()),
+  removeLeftovers: (list: number, items: number[]) => unwrap(commands.removeLeftovers(list, items)),
+  undoLeftovers: (list: number) => unwrap(commands.undoLeftovers(list)),
   isAppOpen: (pkg: Package) => unwrap(commands.isAppOpen(pkg)),
   packageDetails: (id: string, source: string) => unwrap(commands.packageDetails(id, source)),
 };

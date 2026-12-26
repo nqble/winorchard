@@ -2,7 +2,7 @@
  * Data the window shows, through TanStack Query: it caches results, tracks loading and errors, and refreshes what
  * an action made stale. Updating and installing go through the queue (queue/useQueue.tsx). One hook per kind of data; screens use only these.
  */
-import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { commands, type LeftBehind } from '../bindings';
 import { api, type Package } from './client';
 import { KEEP_LAST_ANSWER, QUERY_DEFAULTS } from './queryDefaults';
@@ -85,6 +85,26 @@ export function useKeepLeftovers() {
     client.setQueryData<LeftBehind[]>(keys.leftBehind, (lists) => lists?.filter((list) => list.number !== number));
     void commands.keepLeftovers(number);
   };
+}
+
+/** Removes ticked rows of one list, or puts back all that was removed from it. */
+export function useChangeLeftovers(number: number) {
+  const client = useQueryClient();
+  const show = (now: LeftBehind | null) => {
+    if (!now) return client.invalidateQueries({ queryKey: keys.leftBehind });
+    client.setQueryData<LeftBehind[]>(keys.leftBehind, (lists) =>
+      lists?.map((list) => (list.number === number ? now : list)),
+    );
+  };
+  // A check that began before would bring back what is gone.
+  const onMutate = () => client.cancelQueries({ queryKey: keys.leftBehind });
+  const remove = useMutation({
+    mutationFn: (items: number[]) => api.removeLeftovers(number, items),
+    onMutate,
+    onSuccess: show,
+  });
+  const undo = useMutation({ mutationFn: () => api.undoLeftovers(number), onMutate, onSuccess: show });
+  return { remove, undo };
 }
 
 export function useIsAppOpen(pkg: Package) {

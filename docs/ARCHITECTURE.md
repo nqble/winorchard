@@ -20,61 +20,67 @@ generates into `ui/bindings.ts` each time a development build starts.
 
 ## Rust: `src-tauri/src/`
 
-| File                     | What it does                                                                                                                        |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `main.rs`                | Entry point: registers commands, writes `ui/bindings.ts` in development builds, starts the window.                                  |
-| `single_instance.rs`     | Lets the app open only once: a second start opens or shows the first one's window.                                                  |
-| `background.rs`          | Keeps the app in the notification area when its window closes: the icon, freeing the window, Quit.                                  |
-| `app_info.rs`            | The app's name, version and data folder (`%LOCALAPPDATA%\WinOrchard`).                                                              |
-| `debug.rs`               | The log (`<data folder>\logs\app.log`): what ran, how long it took, how it ended, and where it crashed.                             |
-| `problem_report.rs`      | The text of "Report a problem": versions and the log's newest problems, with names hidden.                                          |
-| `powershell.rs`          | Runs a PowerShell script with no console window; hands it the bundled winget module; user input in environment variables.           |
-| `commands/mod.rs`        | The list of commands the window may call.                                                                                           |
-| `commands/packages.rs`   | Updates, search, update and install, each on a worker thread.                                                                       |
-| `winget/mod.rs`          | The winget scripts and their parsing: `list_updates`, `search`, `run_action`.                                                       |
-| `winget/rank.rs`         | Orders search results so the app a person meant comes first.                                                                        |
-| `winget/errors.rs`       | winget's status names and error codes in plain words.                                                                               |
-| `winget/parts.rs`        | Leaves out what only belongs to other apps, such as Store frameworks.                                                               |
-| `winget/cache.rs`        | Saved lists: the last updates (shown at once at startup) and every installed app (for Installed and Discover).                      |
-| `queue/mod.rs`           | Updates, installs and uninstalls, tools included, one at a time on its own thread; sends the queue to the window after each change. |
-| `queue/admin.rs`         | When the queue asks Windows for administrator rights.                                                                               |
-| `queue/order.rs`         | Runtimes and PowerShell go last, because their installers close other programs.                                                     |
-| `queue/pending.rs`       | The updates a cut-off queue didn't get to, so the window can offer to carry on.                                                     |
-| `elevated.rs`            | One administrator prompt for several apps: a helper that only updates the ids it was started with.                                  |
-| `pipe.rs`                | The private line WinOrchard and that helper talk over.                                                                              |
-| `shortcuts.rs`           | Removes desktop shortcuts and Start menu entries that installs, and updates on the desktop, add.                                    |
-| `installer/hooks.nsh`    | (`src-tauri/installer/`) WinOrchard's own installer: the shortcut choices on its last page.                                         |
-| `per_user.rs`            | Apps installed for this account only, which skip the administrator helper.                                                          |
-| `in_use.rs`              | Which open programs use an app's files: asked after a failed update and before an uninstall.                                        |
-| `uninstall/mod.rs`       | One uninstall: runs winget, then checks that the app is gone; which apps it is not offered for.                                     |
-| `uninstall/entries.rs`   | Windows' list of installed programs: how each is uninstalled, its folder and its account.                                           |
-| `uninstall/outcome.rs`   | What an uninstaller's exit code means, and its messages.                                                                            |
-| `uninstall/store.rs`     | Whether a Store package is really gone, asked of Windows: winget's list can stay behind.                                            |
-| `leftovers/mod.rs`       | What an uninstalled app left behind: looks before and after the uninstall. Only shown, nothing is removed.                          |
-| `leftovers/find.rs`      | Where it looks and what counts as evidence.                                                                                         |
-| `leftovers/names.rs`     | Compares app and publisher names with folder and key names, always whole.                                                           |
-| `leftovers/guard.rs`     | What is never shown, whatever the evidence. Every folder goes through it.                                                           |
-| `leftovers/folders.rs`   | What Windows says about a folder: its own ones, synced ones, links, and whether this account may delete it.                         |
-| `leftovers/pointers.*`   | Shortcuts, startup entries, App Paths and tasks of this account, with the program each opens.                                       |
-| `leftovers/lists.rs`     | The lists found, kept in `leftovers.json` until the person has dealt with them.                                                     |
-| `leftovers/samples.rs`   | Made-up leftovers for sample mode.                                                                                                  |
-| `icon_cache.rs`          | Keeps found icons on disk, and says when one is looked up again.                                                                    |
-| `icons.rs`, `icons.ps1`  | App icons for the lists, from uninstall entries, the Start menu and Store packages.                                                 |
-| `sample.rs`              | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                                 |
-| `topgrade/mod.rs`        | The Tools tab's work: find Topgrade, dry-run it, preview or run only the tools it offered.                                          |
-| `topgrade/logs.rs`       | Updates a tool for the queue, keeps its log, sends the log to the window as it grows, and can end the tool.                         |
-| `topgrade/process.rs`    | Runs a program, hands over its output as it comes, and can end it with everything it started.                                       |
-| `topgrade/log.rs`        | Turns that output into lines: no color codes, a progress bar stays on its line.                                                     |
-| `topgrade/steps.rs`      | Reads Topgrade's help and dry-run summary into steps and their state.                                                               |
-| `topgrade/words.rs`      | Topgrade's words for OK, failed and skipped in each language it prints in.                                                          |
-| `commands/app.rs`        | Opens the data folder, logs the window's problems, writes the problem report.                                                       |
-| `commands/icons.rs`      | App icons for the lists, on a worker thread.                                                                                        |
-| `commands/developer.rs`  | Settings > Developer (shown by "Developer mode"): sample mode, the log, caches, the admin prompt.                                   |
-| `commands/tools.rs`      | The Tools tab: is Topgrade there, its tools, what one runs, its log, and stopping it.                                               |
-| `commands/queue.rs`      | Add to the queue, remove, stop, clear; find updates that were cut off.                                                              |
-| `commands/uninstall.rs`  | What to know before an uninstall, and what stayed after it; opens Windows Settings for the rest.                                    |
-| `commands/background.rs` | What the window reports about its work, the icon menu's language, and Quit.                                                         |
-| `winget/details.rs`      | Publisher, links and description from `winget show`.                                                                                |
+| File                       | What it does                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `main.rs`                  | Entry point: registers commands, writes `ui/bindings.ts` in development builds, starts the window.                                  |
+| `single_instance.rs`       | Lets the app open only once: a second start opens or shows the first one's window.                                                  |
+| `background.rs`            | Keeps the app in the notification area when its window closes: the icon, freeing the window, Quit.                                  |
+| `app_info.rs`              | The app's name, version and data folder (`%LOCALAPPDATA%\WinOrchard`).                                                              |
+| `debug.rs`                 | The log (`<data folder>\logs\app.log`): what ran, how long it took, how it ended, and where it crashed.                             |
+| `problem_report.rs`        | The text of "Report a problem": versions and the log's newest problems, with names hidden.                                          |
+| `powershell.rs`            | Runs a PowerShell script with no console window; hands it the bundled winget module; user input in environment variables.           |
+| `commands/mod.rs`          | The list of commands the window may call.                                                                                           |
+| `commands/packages.rs`     | Updates, search, update and install, each on a worker thread.                                                                       |
+| `winget/mod.rs`            | The winget scripts and their parsing: `list_updates`, `search`, `run_action`.                                                       |
+| `winget/rank.rs`           | Orders search results so the app a person meant comes first.                                                                        |
+| `winget/errors.rs`         | winget's status names and error codes in plain words.                                                                               |
+| `winget/parts.rs`          | Leaves out what only belongs to other apps, such as Store frameworks.                                                               |
+| `winget/cache.rs`          | Saved lists: the last updates (shown at once at startup) and every installed app (for Installed and Discover).                      |
+| `queue/mod.rs`             | Updates, installs and uninstalls, tools included, one at a time on its own thread; sends the queue to the window after each change. |
+| `queue/admin.rs`           | When the queue asks Windows for administrator rights.                                                                               |
+| `queue/order.rs`           | Runtimes and PowerShell go last, because their installers close other programs.                                                     |
+| `queue/pending.rs`         | The updates a cut-off queue didn't get to, so the window can offer to carry on.                                                     |
+| `elevated.rs`              | One administrator prompt for several apps: a helper that only updates the ids it was started with.                                  |
+| `pipe.rs`                  | The private line WinOrchard and that helper talk over.                                                                              |
+| `shortcuts.rs`             | Removes desktop shortcuts and Start menu entries that installs, and updates on the desktop, add.                                    |
+| `installer/hooks.nsh`      | (`src-tauri/installer/`) WinOrchard's own installer: the shortcut choices on its last page.                                         |
+| `per_user.rs`              | Apps installed for this account only, which skip the administrator helper.                                                          |
+| `in_use.rs`                | Which open programs use an app's files: asked after a failed update and before an uninstall.                                        |
+| `uninstall/mod.rs`         | One uninstall: runs winget, then checks that the app is gone; which apps it is not offered for.                                     |
+| `uninstall/entries.rs`     | Windows' list of installed programs: how each is uninstalled, its folder and its account.                                           |
+| `uninstall/outcome.rs`     | What an uninstaller's exit code means, and its messages.                                                                            |
+| `uninstall/store.rs`       | Whether a Store package is really gone, asked of Windows: winget's list can stay behind.                                            |
+| `leftovers/mod.rs`         | What an uninstalled app left behind: looks before and after the uninstall.                                                          |
+| `leftovers/find.rs`        | Where it looks and what counts as evidence.                                                                                         |
+| `leftovers/names.rs`       | Compares app and publisher names with folder and key names, always whole.                                                           |
+| `leftovers/guard.rs`       | What is never shown or removed, whatever the evidence. Every folder goes through it.                                                |
+| `leftovers/folders.rs`     | What Windows says about a folder: its own ones, synced ones, links, and whether this account may delete it.                         |
+| `leftovers/pointers.*`     | Shortcuts, startup entries, App Paths and tasks of this account, with the program each opens.                                       |
+| `leftovers/lists.rs`       | The lists found, kept in `leftovers.json` until the person has dealt with them.                                                     |
+| `leftovers/remove.rs`      | Removes what the person ticked: looks at it again, saves the way back, then removes it.                                             |
+| `leftovers/undo.rs`        | Puts it back from the journal, and never replaces what is there now.                                                                |
+| `leftovers/journal.rs`     | What was removed and how to put it back, written before each step (`removed`, 30 days).                                             |
+| `leftovers/recycle_bin.rs` | To the Recycle Bin and back; stops Windows from deleting for good.                                                                  |
+| `leftovers/registry.rs`    | Saves, deletes and restores registry keys and startup entries.                                                                      |
+| `leftovers/tasks.*`        | The same for a scheduled task.                                                                                                      |
+| `leftovers/samples.rs`     | Made-up leftovers for sample mode.                                                                                                  |
+| `icon_cache.rs`            | Keeps found icons on disk, and says when one is looked up again.                                                                    |
+| `icons.rs`, `icons.ps1`    | App icons for the lists, from uninstall entries, the Start menu and Store packages.                                                 |
+| `sample.rs`                | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                                 |
+| `topgrade/mod.rs`          | The Tools tab's work: find Topgrade, dry-run it, preview or run only the tools it offered.                                          |
+| `topgrade/logs.rs`         | Updates a tool for the queue, keeps its log, sends the log to the window as it grows, and can end the tool.                         |
+| `topgrade/process.rs`      | Runs a program, hands over its output as it comes, and can end it with everything it started.                                       |
+| `topgrade/log.rs`          | Turns that output into lines: no color codes, a progress bar stays on its line.                                                     |
+| `topgrade/steps.rs`        | Reads Topgrade's help and dry-run summary into steps and their state.                                                               |
+| `topgrade/words.rs`        | Topgrade's words for OK, failed and skipped in each language it prints in.                                                          |
+| `commands/app.rs`          | Opens the data folder, logs the window's problems, writes the problem report.                                                       |
+| `commands/icons.rs`        | App icons for the lists, on a worker thread.                                                                                        |
+| `commands/developer.rs`    | Settings > Developer (shown by "Developer mode"): sample mode, the log, caches, the admin prompt.                                   |
+| `commands/tools.rs`        | The Tools tab: is Topgrade there, its tools, what one runs, its log, and stopping it.                                               |
+| `commands/queue.rs`        | Add to the queue, remove, stop, clear; find updates that were cut off.                                                              |
+| `commands/uninstall.rs`    | What to know before an uninstall, and what stayed after it; opens Windows Settings for the rest.                                    |
+| `commands/background.rs`   | What the window reports about its work, the icon menu's language, and Quit.                                                         |
+| `winget/details.rs`        | Publisher, links and description from `winget show`.                                                                                |
 
 ### What runs as administrator
 
@@ -115,7 +121,7 @@ helper in `elevated.rs`), which put it at the front of `PSModulePath` before imp
 | `api/releaseNotes.ts`    | Fetches a version's notes from its GitHub release.                                                                                                                                                                                                                           |
 | `tools/`                 | The Tools tab (Topgrade): `useTools` (what it shares), `ToolList`, `ToolDetail`, `ToolLog`; `tools.ts`: each tool's icon and description, and which ones "Update all" leaves out; `logParts.ts`: puts the live log together.                                                 |
 | `installed/`             | The Installed tab: `Installed` (every app on the PC, with a box to find one), `installedList.ts` (which, in what order), `InstalledAction` (Update, Uninstall, or why not), `UninstallQuestion` (asked first).                                                               |
-| `leftovers/`             | What uninstalled apps left behind: `Leftovers` (the group on top of the Installed tab, and an app's page), `leftoverState.ts` (groups and texts).                                                                                                                            |
+| `leftovers/`             | What uninstalled apps left behind: `Leftovers` (the group on top of the Installed tab, and an app's page with the tick boxes, Remove and Undo), `leftoverState.ts` (groups, texts, what is ticked at first).                                                                 |
 | `discover/`              | The Discover tab: search, install, and Installed / Update for apps already on the PC.                                                                                                                                                                                        |
 | `i18n/`                  | `t()` and the Simplified Chinese text (`zh-CN.json`); English is the fallback.                                                                                                                                                                                               |
 | `updates/`               | The Updates tab: `UpdateList`, `UpdateDetail`, `SelectionView` (several apps selected), `selection.ts` (click, Ctrl, Shift), `versions.ts`.                                                                                                                                  |

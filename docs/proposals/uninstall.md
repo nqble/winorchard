@@ -1,6 +1,6 @@
 # Proposal: uninstall apps and clean up what they leave behind
 
-**Status: approved 2026-12-22, with the answers in section 6.** Built so far: steps 1 to 4 (section 5).
+**Status: approved 2026-12-22, with the answers in section 6.** Built so far: steps 1 to 5 (section 5).
 Released from 1.1.0 on. Changed 2026-12-24 with [decision 0005](../decisions/0005-updates-and-safe-removal.md): startup
 entries and the account's own scheduled tasks come with the first cleanup, and an install folder with files in it can't be
 ticked. What lasts becomes a decision in [`docs/decisions/`](../decisions/README.md).
@@ -248,10 +248,12 @@ Checked in Rust, whatever the evidence says:
    must equal the path that was shown. Links inside a folder go to the Recycle Bin as links.
 4. **Files go to the Recycle Bin** through
    [`IFileOperation`](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags)
-   with `FOFX_RECYCLEONDELETE` and `FOF_NO_CONNECTED_ELEMENTS`. `FOF_WANTNUKEWARNING` makes Windows ask first when
-   something is too big for the bin.
-5. **Registry keys, startup entries and scheduled tasks are exported first,** to `%LOCALAPPDATA%\WinOrchard\removed\<time>\`. No export, no removal.
-6. **A journal** in the same folder says what was removed and where it is now. It is written before each step, so a crash
+   with `FOFX_RECYCLEONDELETE` and `FOF_NO_CONNECTED_ELEMENTS`. What the bin can't take, Windows would delete for good, piece by
+   piece. WinOrchard watches the operation and stops it at the first piece, so the folder stays whole and says why.
+5. **Registry keys, startup entries and scheduled tasks are saved first,** in the journal. Not saved, not removed. Some
+   tasks need administrator rights or a password to create, so WinOrchard first creates a switched-off copy and deletes
+   it: a task that couldn't come back stays.
+6. **A journal** for each app, `%LOCALAPPDATA%\WinOrchard\removed\<time>.json`, says what was removed and where it is now. It is written before each step, so a crash
    leaves a true record. **Undo** reads it: folders come back from the Recycle Bin, the rest from the export. It never
    overwrites something that exists again; it says so instead. Journals older than 30 days are deleted at the next removal.
 7. **The log** gets counts and kinds. Paths contain the account's name, so "Report a problem" must hide them, with a test.
@@ -350,7 +352,7 @@ places as a parameter: a temporary folder tree and a test key under `HKCU\Softwa
 
 ### Order
 
-Each is one pull request that works by itself. Steps 1 to 4 are built; 5 is next. Sizes include tests: S is under 200 lines, M under 500, L under 900.
+Each is one pull request that works by itself. Steps 1 to 5 are built; 6 is next. Sizes include tests: S is under 200 lines, M under 500, L under 900.
 
 | #   | What                                                                           | Size |
 | --- | ------------------------------------------------------------------------------ | ---- |
@@ -375,11 +377,11 @@ catalog: an MSI for one account and an uninstaller with a window. What that taug
 
 **Step 4 tried with made-up apps on 2026-12-24:** all six things one app left were found (two folders, a registry key, a
 shortcut, a startup entry, a task) and nothing of its publisher's other app. A folder with someone's own files was shown only as
-the place the app was installed. Until step 5, no row has a tick box, and the page says that everything stays. Looking
+the place the app was installed. Looking
 before and after takes 1 to 3 seconds each.
 
-**To prove early, before building on it:** that a folder can be brought back from the Recycle Bin by program, and a scheduled
-task from its export without administrator rights (5).
+**Step 5 tried with the same apps on 2026-12-25:** all six things were removed in under 3 seconds and brought back in
+under 2. The other app's data and the folder with someone's own files stayed. A 55 GB folder, too big for the bin, stayed whole.
 
 ## 6. Questions and answers
 
