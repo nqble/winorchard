@@ -3,17 +3,22 @@
  * list is the one each check for updates saves (`useInstalledApps`), so it opens at once. Apps winget's catalog doesn't
  * have are listed too; there is less to say about them. What uninstalled apps left behind is on top (`leftovers/`).
  */
-import { useMemo, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LeftBehind } from '../bindings';
 import type { Package } from '../api/client';
 import { useInstalledApps, useInstalledIcons, useLeftBehind, usePackageDetails, useUpdates } from '../api/queries';
 import { AppHeader } from '../components/AppHeader';
 import { AppRow } from '../components/AppRow';
 import { BusyRing } from '../components/Busy';
+import { catchFocus } from '../components/focus';
 import { Glyph } from '../components/Glyph';
 import { t } from '../i18n/language';
 import { LeftBehindList, Leftovers } from '../leftovers/Leftovers';
 import { findList } from '../leftovers/leftoverState';
+import { findItem } from '../queue/queueState';
+import { RowState } from '../queue/RowState';
+import { useQueue } from '../queue/useQueue';
 import { DetailsCard } from '../updates/UpdateDetail';
 import { versionText } from '../updates/versions';
 import { InstalledAction } from './InstalledAction';
@@ -86,6 +91,7 @@ type InstalledState = ReturnType<typeof useInstalled>;
 
 export function InstalledList({ state }: { state: InstalledState }) {
   const { typed, setTyped, listed, selected, setSelectedId, icons } = state;
+  const { queue } = useQueue();
   return (
     <section class="flex min-h-0 grow flex-col">
       <div class="px-3 py-2">
@@ -106,17 +112,22 @@ export function InstalledList({ state }: { state: InstalledState }) {
         />
         <ListStatus state={state} />
         <ul class="px-1 pb-2" aria-label={TEXT.listLabel}>
-          {listed.map((pkg) => (
-            <li key={pkg.id} class="py-[2px]">
-              <AppRow
-                pkg={pkg}
-                icon={icons?.[pkg.id.toLowerCase()]}
-                detail={versionText(pkg.version)}
-                selected={pkg.id === selected?.id}
-                onSelect={() => setSelectedId(pkg.id)}
-              />
-            </li>
-          ))}
+          {listed.map((pkg) => {
+            const item = findItem(queue, pkg);
+            return (
+              <li key={pkg.id} class="py-[2px]">
+                <AppRow
+                  pkg={pkg}
+                  icon={icons?.[pkg.id.toLowerCase()]}
+                  detail={versionText(pkg.version)}
+                  selected={pkg.id === selected?.id}
+                  onSelect={() => setSelectedId(pkg.id)}
+                >
+                  {item && <RowState item={item} />}
+                </AppRow>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>
@@ -139,7 +150,7 @@ export function InstalledDetail({ state }: { state: InstalledState }) {
   const { selected, left, removed, icons } = state;
   if (left) return <Leftovers key={left.number} list={left} onClose={() => state.setSelectedId(null)} />;
   if (!selected && removed) return <Removed app={removed} />;
-  if (!selected) return <p class="m-auto p-6 text-center text-muted">{TEXT.choose}</p>;
+  if (!selected) return <Message look="text-center text-muted">{TEXT.choose}</Message>;
   const icon = icons?.[selected.id.toLowerCase()];
   // Keyed by app, so one app's result doesn't show on the next.
   return selected.source ? (
@@ -175,9 +186,20 @@ function OtherApp({ pkg, icon }: { pkg: Package; icon?: string }) {
 
 function Removed({ app }: { app: Package }) {
   return (
-    <p role="status" class="motion-rise m-auto flex items-center gap-2 p-6 text-success">
+    <Message look="flex items-center gap-2 text-success">
       <Glyph name="check" size={14} />
       {t('{0} is uninstalled', app.name)}
+    </Message>
+  );
+}
+
+/** A line in the middle of the pane. It may take the place of a page that had the focus, so it catches that. */
+function Message({ look, children }: { look: string; children: ComponentChildren }) {
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(() => catchFocus(message.current), []);
+  return (
+    <p ref={message} tabIndex={-1} role="status" class={`motion-rise m-auto p-6 outline-none ${look}`}>
+      {children}
     </p>
   );
 }

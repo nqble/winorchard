@@ -6,7 +6,7 @@
   "Unavailable": "不可用",
   "Install {0}": "安装 {0}",
   "Unskip {0}": "取消跳过 {0}",
-  "Sample data is on. Changes are simulated.": "示例数据已启用。更新和安装操作均为模拟。",
+  "Sample data is on. Changes are simulated.": "示例数据已启用。所有更改均为模拟。",
   "{0} apps selected": "已选择 {0} 个应用",
   "One after another, with one Windows prompt. Runtimes go last.": "依次更新，只需一次 Windows 提示。运行环境放在最后。",
   "Update {0} apps": "更新 {0} 个应用",

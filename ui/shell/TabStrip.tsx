@@ -1,8 +1,11 @@
 /**
  * The tabs above the list (Updates, Installed, Discover, Tools), drawn like WinUI's SelectorBar: plain text, with a short
- * accent bar under the selected one. Arrow keys move between tabs, as they do in WinUI.
+ * accent bar under the selected one. Arrow keys, Home and End move between tabs, as they do in WinUI.
  */
+import { useRef } from 'preact/hooks';
 import { t } from '../i18n/language';
+import { tabForKey } from './tabKeys';
+
 export type Tab = 'updates' | 'installed' | 'discover' | 'tools';
 
 const TEXT: Record<Tab, string> = {
@@ -32,17 +35,17 @@ export function TabStrip({
   showTools: boolean;
 }) {
   const tabs = showTools ? TABS : TABS.filter((tab) => tab !== 'tools');
-  const moveBy = (step: number) => {
-    const next = tabs[(tabs.indexOf(current) + step + tabs.length) % tabs.length];
-    onChange(next);
-  };
+  const strip = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowRight') moveBy(1);
-    if (event.key === 'ArrowLeft') moveBy(-1);
+    const next = tabForKey(event.key, tabs, current);
+    if (!next) return;
+    event.preventDefault();
+    onChange(next);
+    strip.current?.querySelectorAll<HTMLElement>('[role=tab]')[tabs.indexOf(next)]?.focus();
   };
 
   return (
-    <div role="tablist" class="flex gap-1 px-2 pt-1" onKeyDown={onKeyDown}>
+    <div ref={strip} role="tablist" class="flex gap-1 px-2 pt-1" onKeyDown={onKeyDown}>
       {tabs.map((tab) => (
         <TabButton key={tab} tab={tab} selected={tab === current} onSelect={() => onChange(tab)} />
       ))}
