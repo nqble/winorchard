@@ -2,11 +2,13 @@
 //! shows them when "Developer mode" is on. None of them installs or updates anything. Sample mode is in `sample.rs`.
 
 use std::io::ErrorKind;
+use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::debug::log_file;
+use crate::leftovers::lists::Leftovers;
 use crate::sample::{self, Sample};
 use crate::winget;
 
@@ -16,7 +18,15 @@ const LOG_LINES_SHOWN: usize = 250;
 /// Switches sample mode; returns whether it is on (the `--sample` argument keeps it on).
 #[tauri::command]
 #[specta::specta]
-pub fn developer_configure(sample: State<'_, Sample>, on: bool, failures: bool) -> bool {
+pub fn developer_configure(
+    sample: State<'_, Sample>,
+    leftovers: State<'_, Arc<Leftovers>>,
+    on: bool,
+    failures: bool,
+) -> bool {
+    if !on {
+        leftovers.forget_samples();
+    }
     sample.configure(on, failures)
 }
 

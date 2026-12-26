@@ -39,6 +39,7 @@ function useQueueState(elevate: () => boolean): QueueControls {
   const [expanded, setExpanded] = useState(false);
   useRefreshWhenDone(queue);
   useForgetSettled(queue);
+  useShowLeftBehind(queue);
 
   useEffect(() => {
     const show = (next: QueueView) => setQueue((current) => newer(current, next));
@@ -110,6 +111,16 @@ function useForgetSettled(queue: QueueView) {
     const isGone = (pkg: Package) => gone.some((updated) => updated.id === pkg.id && updated.source === pkg.source);
     client.setQueryData<Package[]>(['updates'], (list) => list?.filter((pkg) => !isGone(pkg)));
   }, [queue, client]);
+}
+
+/** Each app's page says what it left as soon as that app is done, not only when the whole queue is. */
+function useShowLeftBehind({ items }: QueueView) {
+  const client = useQueryClient();
+  const uninstalled = items.filter((item) => item.action === 'uninstall' && item.state !== 'waiting');
+  const states = uninstalled.map((item) => `${item.pkg.id} ${item.state}`).join('\n');
+  useEffect(() => {
+    if (states) void client.invalidateQueries({ queryKey: ['left-behind'] });
+  }, [states, client]);
 }
 
 const QueueContext = createContext<QueueControls | null>(null);

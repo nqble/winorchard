@@ -50,6 +50,14 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `uninstall/entries.rs`   | Windows' list of installed programs: how each is uninstalled, its folder and its account.                                           |
 | `uninstall/outcome.rs`   | What an uninstaller's exit code means, and its messages.                                                                            |
 | `uninstall/store.rs`     | Whether a Store package is really gone, asked of Windows: winget's list can stay behind.                                            |
+| `leftovers/mod.rs`       | What an uninstalled app left behind: looks before and after the uninstall. Only shown, nothing is removed.                          |
+| `leftovers/find.rs`      | Where it looks and what counts as evidence.                                                                                         |
+| `leftovers/names.rs`     | Compares app and publisher names with folder and key names, always whole.                                                           |
+| `leftovers/guard.rs`     | What is never shown, whatever the evidence. Every folder goes through it.                                                           |
+| `leftovers/folders.rs`   | What Windows says about a folder: its own ones, synced ones, links, and whether this account may delete it.                         |
+| `leftovers/pointers.*`   | Shortcuts, startup entries, App Paths and tasks of this account, with the program each opens.                                       |
+| `leftovers/lists.rs`     | The lists found, kept in `leftovers.json` until the person has dealt with them.                                                     |
+| `leftovers/samples.rs`   | Made-up leftovers for sample mode.                                                                                                  |
 | `icon_cache.rs`          | Keeps found icons on disk, and says when one is looked up again.                                                                    |
 | `icons.rs`, `icons.ps1`  | App icons for the lists, from uninstall entries, the Start menu and Store packages.                                                 |
 | `sample.rs`              | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                                 |
@@ -64,7 +72,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `commands/developer.rs`  | Settings > Developer (shown by "Developer mode"): sample mode, the log, caches, the admin prompt.                                   |
 | `commands/tools.rs`      | The Tools tab: is Topgrade there, its tools, what one runs, its log, and stopping it.                                               |
 | `commands/queue.rs`      | Add to the queue, remove, stop, clear; find updates that were cut off.                                                              |
-| `commands/uninstall.rs`  | What to know before an uninstall; opens Windows Settings for the rest.                                                              |
+| `commands/uninstall.rs`  | What to know before an uninstall, and what stayed after it; opens Windows Settings for the rest.                                    |
 | `commands/background.rs` | What the window reports about its work, the icon menu's language, and Quit.                                                         |
 | `winget/details.rs`      | Publisher, links and description from `winget show`.                                                                                |
 
@@ -107,6 +115,7 @@ helper in `elevated.rs`), which put it at the front of `PSModulePath` before imp
 | `api/releaseNotes.ts`    | Fetches a version's notes from its GitHub release.                                                                                                                                                                                                                           |
 | `tools/`                 | The Tools tab (Topgrade): `useTools` (what it shares), `ToolList`, `ToolDetail`, `ToolLog`; `tools.ts`: each tool's icon and description, and which ones "Update all" leaves out; `logParts.ts`: puts the live log together.                                                 |
 | `installed/`             | The Installed tab: `Installed` (every app on the PC, with a box to find one), `installedList.ts` (which, in what order), `InstalledAction` (Update, Uninstall, or why not), `UninstallQuestion` (asked first).                                                               |
+| `leftovers/`             | What uninstalled apps left behind: `Leftovers` (the group on top of the Installed tab, and an app's page), `leftoverState.ts` (groups and texts).                                                                                                                            |
 | `discover/`              | The Discover tab: search, install, and Installed / Update for apps already on the PC.                                                                                                                                                                                        |
 | `i18n/`                  | `t()` and the Simplified Chinese text (`zh-CN.json`); English is the fallback.                                                                                                                                                                                               |
 | `updates/`               | The Updates tab: `UpdateList`, `UpdateDetail`, `SelectionView` (several apps selected), `selection.ts` (click, Ctrl, Shift), `versions.ts`.                                                                                                                                  |

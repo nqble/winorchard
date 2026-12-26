@@ -12,6 +12,7 @@ mod elevated;
 mod icon_cache;
 mod icons;
 mod in_use;
+mod leftovers;
 mod per_user;
 mod pipe;
 mod powershell;
@@ -49,6 +50,7 @@ fn main() {
         .manage(std::sync::Arc::new(queue::Queue::default()))
         .manage(std::sync::Arc::new(topgrade::Topgrade::default()))
         .manage(std::sync::Arc::new(topgrade::logs::ToolLogs::default()))
+        .manage(std::sync::Arc::new(leftovers::lists::Leftovers::default()))
         .manage(sample::Sample::default())
         .manage(background::Background::default())
         .on_window_event(background::on_window_event)

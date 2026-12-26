@@ -201,6 +201,34 @@ async openWindowsApps() : Promise<Result<null, string>> {
 }
 },
 /**
+ * What uninstalled apps left behind and the person hasn't dealt with yet, checked again.
+ */
+async leftBehind() : Promise<Result<LeftBehind[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("left_behind") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Takes a list off the screen; everything on it stays where it is.
+ */
+async keepLeftovers(list: number) : Promise<void> {
+    await TAURI_INVOKE("keep_leftovers", { list });
+},
+/**
+ * Shows a folder or shortcut in File Explorer.
+ */
+async showLeftover(list: number, item: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("show_leftover", { list, item }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The queue as it is now, for a window that just opened.
  */
 async queue() : Promise<QueueView> {
@@ -304,6 +332,37 @@ export type ItemState = "waiting" | "running" | "done" |
  * Done, but Windows has to restart to finish it.
  */
 "restart" | "failed"
+export type Kind = "folder" | "registryKey" | "shortcut" | "startup" | "appPath" | "task"
+export type LeftBehind = { 
+/**
+ * The window names a list by this, never by a path.
+ */
+number: number; app: Package; 
+/**
+ * How Windows listed the app: if that comes back, the app is installed again.
+ */
+listedAs: string; 
+/**
+ * Empty: WinOrchard looked, and nothing stayed.
+ */
+items: Leftover[] }
+export type Leftover = { 
+/**
+ * Stays the same while its list is kept; the window names a row by it. 0 until it is on a list.
+ */
+number: number; kind: Kind; 
+/**
+ * The whole path, in the file system, the registry or Windows' Task Scheduler.
+ */
+place: string; reason: Reason; 
+/**
+ * The program it opened.
+ */
+program: string | null; 
+/**
+ * How much lies in a folder, if that could be counted.
+ */
+bytes: number | null }
 /**
  * Lines that replace everything from line number `from` on. Lines are counted from the start of the run.
  */
@@ -382,6 +441,22 @@ adminDeclined: boolean }
  * Sent to the window when the user chose Quit during an update, so it can ask what to do.
  */
 export type QuitRequested = null
+/**
+ * Why it is listed.
+ */
+export type Reason = 
+/**
+ * A folder without a single file.
+ */
+"empty" | 
+/**
+ * It opened a program of the app, and that is gone.
+ */
+"opensNothing" | 
+/**
+ * The app's own folder (or one around it) still has files in it. They may be the person's: never to be removed.
+ */
+"installedHere" | "namedAfterApp"
 /**
  * What an app may add.
  */
