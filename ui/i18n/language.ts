@@ -1,18 +1,35 @@
-/** Bundled UI translation and placeholder formatting. English doubles as the fallback. */
-import chinese from './zh-CN.json' with { type: 'json' };
+/** Bundled UI translations and placeholder formatting. English doubles as the fallback. */
+import simplified from './zh-Hans.json' with { type: 'json' };
+import traditional from './zh-Hant.json' with { type: 'json' };
 
-export type Language = 'en' | 'zh-CN';
+/** Script-based tags, matching the system's default Chinese language tags. */
+export type Language = 'en' | 'zh-Hans' | 'zh-Hant';
 
-const catalog: Record<string, string> = chinese;
+const catalogs: Record<Exclude<Language, 'en'>, Record<string, string>> = {
+  'zh-Hans': simplified,
+  'zh-Hant': traditional,
+};
 let language: Language = 'en';
+
+/**
+ * The language to use before the person picks one. WebView2's `navigator.language` follows Windows' language list,
+ * so the system's default needs no extra command. Region tags without a script (zh-TW, zh-HK, zh-MO) imply Hant.
+ */
+export function systemLanguage(tag = typeof navigator !== 'undefined' ? navigator.language : undefined): Language {
+  const parts = (tag ?? '').toLowerCase().split(/[-_]/);
+  if (parts[0] !== 'zh') return 'en';
+  return parts.includes('hant') || parts.includes('tw') || parts.includes('hk') || parts.includes('mo')
+    ? 'zh-Hant'
+    : 'zh-Hans';
+}
 
 export function setLanguage(next: Language): void {
   language = next;
 }
 
 export function t(english: string, ...values: Array<string | number>): string {
-  const message =
-    language === 'zh-CN' && Object.prototype.hasOwnProperty.call(catalog, english) ? catalog[english] : english;
+  const catalog = language === 'en' ? undefined : catalogs[language];
+  const message = catalog && Object.prototype.hasOwnProperty.call(catalog, english) ? catalog[english] : english;
   return message.replace(/\{(\d+)\}/g, (placeholder, index: string) => {
     const value = values[Number(index)];
     return value === undefined ? placeholder : String(value);

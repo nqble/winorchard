@@ -8,20 +8,26 @@ import { wasUpdated } from '../../ui/releaseNotes/seen.ts';
 
 const read = (file: string) => readFileSync(new URL(`../../docs/${file}`, import.meta.url), 'utf8');
 const changelog = read('CHANGELOG.md');
-const chineseChangelog = read('CHANGELOG.zh-CN.md');
+const simplifiedChangelog = read('CHANGELOG.zh-Hans.md');
+const traditionalChangelog = read('CHANGELOG.zh-Hant.md');
 
 test('every entry of the changelog follows the format and is translated', () => {
   const all = entries(changelog);
-  const chinese = entries(chineseChangelog);
+  const simplified = entries(simplifiedChangelog);
+  const traditional = entries(traditionalChangelog);
   assert.ok(all.length > 0);
-  assert.deepEqual(
-    chinese.map((entry) => entry.version),
-    all.map((entry) => entry.version),
-  );
+  for (const translated of [simplified, traditional]) {
+    assert.deepEqual(
+      translated.map((entry) => entry.version),
+      all.map((entry) => entry.version),
+    );
+  }
   for (const [index, { version, body }] of all.entries()) {
     assert.deepEqual(noteProblems(body), [], version);
-    assert.deepEqual(noteProblems(chinese[index].body), [], version);
-    assert.deepEqual(translationProblems(body, chinese[index].body), [], version);
+    assert.deepEqual(noteProblems(simplified[index].body), [], version);
+    assert.deepEqual(noteProblems(traditional[index].body), [], version);
+    assert.deepEqual(translationProblems(body, simplified[index].body), [], version);
+    assert.deepEqual(translationProblems(body, traditional[index].body), [], version);
   }
 });
 
@@ -34,10 +40,11 @@ test('the check names unknown, misplaced, repeated and missing sections', () => 
 });
 
 const ENGLISH = '## v1.1.0 — logos\n\nHello.\n\n### ✨ New\n\n- **One** thing\n- Two\n';
-const CHINESE = '## v1.1.0 — 图标\n\n你好。\n\n### ✨ 新增\n\n- 一\n- 二\n';
+const SIMPLIFIED = '## v1.1.0 — 图标\n\n你好。\n\n### ✨ 新增\n\n- 一\n- 二\n';
+const TRADITIONAL = '## v1.1.0 — 圖示\n\n你好。\n\n### ✨ 新增\n\n- 一\n- 二\n';
 
 test('the window reads what the release tool writes, without the download part', () => {
-  const written = releaseNotes(ENGLISH, CHINESE, '1.1.0');
+  const written = releaseNotes(ENGLISH, SIMPLIFIED, '1.1.0', TRADITIONAL);
   const notes = parseNotes(written.replaceAll('\n', '\r\n'), 'en');
   assert.equal(notes.title, 'v1.1.0 — logos');
   assert.deepEqual(notes.intro, ['Hello.']);
@@ -49,15 +56,34 @@ test('the window reads what the release tool writes, without the download part',
 });
 
 test('the window shows the notes in its own language, or English without a translation', () => {
-  const chinese = parseNotes(releaseNotes(ENGLISH, CHINESE, '1.1.0'), 'zh-CN');
-  assert.equal(chinese.title, 'v1.1.0 — 图标');
-  assert.deepEqual(chinese.intro, ['你好。']);
-  assert.deepEqual(chinese.sections[0].items, ['一', '二']);
-  assert.equal(parseNotes('**English**\n### ✨ New\n- a', 'zh-CN').title, 'English');
+  const written = releaseNotes(ENGLISH, SIMPLIFIED, '1.1.0', TRADITIONAL);
+  const simplified = parseNotes(written, 'zh-Hans');
+  assert.equal(simplified.title, 'v1.1.0 — 图标');
+  assert.deepEqual(simplified.intro, ['你好。']);
+  assert.deepEqual(simplified.sections[0].items, ['一', '二']);
+  const traditional = parseNotes(written, 'zh-Hant');
+  assert.equal(traditional.title, 'v1.1.0 — 圖示');
+  assert.deepEqual(traditional.intro, ['你好。']);
+  assert.deepEqual(traditional.sections[0].items, ['一', '二']);
+  assert.equal(parseNotes('**English**\n### ✨ New\n- a', 'zh-Hans').title, 'English');
+  assert.equal(parseNotes('**English**\n### ✨ New\n- a', 'zh-Hant').title, 'English');
+});
+
+test('Traditional Chinese section headings are recognized', () => {
+  const all = parseNotes('### ✨ 新增\n- a\n### 🛠 改進\n- b\n### 🐛 修復\n- c\n### ⚡ 效能\n- d\n### 🧰 內部改動\n- e');
+  assert.deepEqual(
+    all.sections.map((section) => section.kind),
+    ['new', 'improved', 'fixed', 'performance', 'hood'],
+  );
 });
 
 test('a translation that misses an item stops the release', () => {
-  assert.throws(() => releaseNotes(ENGLISH, CHINESE.replace('- 二\n', ''), '1.1.0'), /other items/);
+  assert.throws(() => releaseNotes(ENGLISH, SIMPLIFIED.replace('- 二\n', ''), '1.1.0', TRADITIONAL), /other items/);
+  assert.throws(() => releaseNotes(ENGLISH, SIMPLIFIED, '1.1.0', TRADITIONAL.replace('- 二\n', '')), /other items/);
+});
+
+test('the Traditional Chinese changelog is required', () => {
+  assert.throws(() => releaseNotes(ENGLISH, SIMPLIFIED, '1.1.0'), /CHANGELOG\.zh-Hant\.md/);
 });
 
 test('a performance heading may carry a note, and unknown sections are left out', () => {
@@ -68,7 +94,10 @@ test('a performance heading may carry a note, and unknown sections are left out'
 });
 
 test('a version without an entry stops the release', () => {
-  assert.throws(() => releaseNotes(changelog, chineseChangelog, '0.0.0'), /no entry for v0\.0\.0/);
+  assert.throws(
+    () => releaseNotes(changelog, simplifiedChangelog, '0.0.0', traditionalChangelog),
+    /no entry for v0\.0\.0/,
+  );
 });
 
 test('lines are split at bold, code and https links only', () => {

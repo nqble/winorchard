@@ -1,7 +1,7 @@
 /** Persisted preferences and the update-list policy. */
 import type { Package } from '../api/client';
 import type { Shortcuts } from '../bindings';
-import type { Language } from '../i18n/language';
+import { systemLanguage, type Language } from '../i18n/language.ts';
 
 export type Preferences = {
   language: Language;
@@ -27,7 +27,9 @@ export type Preferences = {
 
 const STORAGE_KEY = 'winorchard.preferences.v1';
 export const DEFAULT_PREFERENCES: Preferences = {
-  language: 'en',
+  get language() {
+    return systemLanguage();
+  },
   theme: 'system',
   checkOnLaunch: true,
   elevateBatches: true,
@@ -59,11 +61,19 @@ export function hasSavedPreferences(): boolean {
   return localStorage.getItem(STORAGE_KEY) !== null;
 }
 
+/** WinOrchard 1.1.0 and older saved "zh-CN" for Simplified Chinese; keep those choices after the upgrade. */
+function storedLanguage(value: unknown): Language {
+  if (value === 'en' || value === 'zh-Hans' || value === 'zh-Hant') return value;
+  if (value === 'zh-CN') return 'zh-Hans';
+  if (value === 'zh-TW') return 'zh-Hant';
+  return systemLanguage();
+}
+
 export function readPreferences(): Preferences {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
     return {
-      language: stored.language === 'zh-CN' ? 'zh-CN' : 'en',
+      language: storedLanguage(stored.language),
       theme: stored.theme === 'light' || stored.theme === 'dark' ? stored.theme : 'system',
       checkOnLaunch: stored.checkOnLaunch !== false,
       elevateBatches: stored.elevateBatches !== false,

@@ -10,6 +10,7 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 - **Clean up what an app left behind.** After an uninstall, its page lists shortcuts, startup entries and scheduled tasks that open nothing anymore, empty folders, and folders and registry keys with its settings and data. Tick what should go and press Remove. Settings and data are never ticked for you.
 - **Undo puts it all back.** Files go to the Recycle Bin; registry keys, startup entries and tasks are saved first. What couldn't be put back isn't removed.
 - **Your own files stay.** If the app's folder still has files in it, WinOrchard shows it but never removes it.
+- **Traditional Chinese and system default.** The window, tray menu and release notes are now available in 繁體中文, alongside English and Simplified Chinese; the first start uses Windows' own language.
 
 ## v1.1.0 — the Installed tab, and uninstalling
 

@@ -8,12 +8,18 @@ import type { Language } from '../i18n/language';
 export type SectionKind = 'new' | 'improved' | 'fixed' | 'performance' | 'hood';
 
 /** Every section a release may have, in the order they must appear. A new one also needs a color in ReleaseNotes.tsx. */
-export const NOTE_SECTIONS: { kind: SectionKind; icon: string; name: string; chinese: string }[] = [
-  { kind: 'new', icon: '✨', name: 'New', chinese: '新增' },
-  { kind: 'improved', icon: '🛠', name: 'Improved', chinese: '改进' },
-  { kind: 'fixed', icon: '🐛', name: 'Fixed', chinese: '修复' },
-  { kind: 'performance', icon: '⚡', name: 'Performance', chinese: '性能' },
-  { kind: 'hood', icon: '🧰', name: 'Under the hood', chinese: '内部改动' },
+export const NOTE_SECTIONS: {
+  kind: SectionKind;
+  icon: string;
+  name: string;
+  simplified: string;
+  traditional: string;
+}[] = [
+  { kind: 'new', icon: '✨', name: 'New', simplified: '新增', traditional: '新增' },
+  { kind: 'improved', icon: '🛠', name: 'Improved', simplified: '改进', traditional: '改進' },
+  { kind: 'fixed', icon: '🐛', name: 'Fixed', simplified: '修复', traditional: '修復' },
+  { kind: 'performance', icon: '⚡', name: 'Performance', simplified: '性能', traditional: '效能' },
+  { kind: 'hood', icon: '🧰', name: 'Under the hood', simplified: '内部改动', traditional: '內部改動' },
 ];
 
 /** What follows this line on GitHub (which file to download) is of no use to someone who already has the app. */
@@ -34,8 +40,8 @@ const COLOR_MARK = /\uFE0F/g;
 /** "⚡ Performance — v1.1.0 vs v1.0.0" is Performance: what follows " — " is a free note. */
 function sectionOf(heading: string) {
   const [name, note = ''] = heading.replace(COLOR_MARK, '').split(' — ');
-  const section = NOTE_SECTIONS.find(({ icon, name: english, chinese }) =>
-    [`${icon} ${english}`, `${icon} ${chinese}`].includes(name.trim()),
+  const section = NOTE_SECTIONS.find(({ icon, name: english, simplified, traditional }) =>
+    [`${icon} ${english}`, `${icon} ${simplified}`, `${icon} ${traditional}`].includes(name.trim()),
   );
   return section && { ...section, note: note.trim() };
 }
@@ -52,9 +58,17 @@ export function translationMark(language: Language): string {
   return `<!-- notes:${language} -->`;
 }
 
-/** The part of a release's text in this language, or the English one it starts with when there is no translation. */
+const ANY_MARK = /<!-- notes:[^ ]+ -->/;
+const END_OF_TRANSLATION = /<!-- notes:|<\/details>/;
+
+/** The part of a release's text in this language, or the English one when there is no translation. */
 function inLanguage(body: string, language: Language): string {
-  return body.split(translationMark(language))[1] ?? body;
+  const mark = translationMark(language);
+  const start = body.indexOf(mark);
+  if (start < 0) return body.split(ANY_MARK)[0];
+  const rest = body.slice(start + mark.length);
+  const end = rest.search(END_OF_TRANSLATION);
+  return end < 0 ? rest : rest.slice(0, end);
 }
 
 /** Reads a release's text from GitHub. Sections it doesn't know are left out. */

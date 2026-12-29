@@ -1,4 +1,4 @@
-// Prints one version's entry from docs/CHANGELOG.md, with its Chinese translation, as GitHub release notes; the release workflow publishes them, and
+// Prints one version's entry from docs/CHANGELOG.md, with its Chinese translations, as GitHub release notes; the release workflow publishes them, and
 // the app shows them after the update.
 //   node tools/release-notes.mjs 1.0.0
 // Fails when the version has no entry or the entry breaks the format (ui/releaseNotes/format.ts, docs/RELEASING.md).
@@ -10,9 +10,13 @@ const download = (version) =>
   `**Download:** \`WinOrchard_${version}_x64-setup.exe\` below, for Windows 10 and 11 (64-bit). You don't need the ` +
   `other files: they are for the app's own updates and for developers.`;
 
-const KEPT_CHINESE = '您的设置和已保存的列表都会保留。';
-const downloadChinese = (version) =>
+const KEPT_SIMPLIFIED = '您的设置和已保存的列表都会保留。';
+const downloadSimplified = (version) =>
   `**下载：** 下方的 \`WinOrchard_${version}_x64-setup.exe\`，适用于 Windows 10 和 11（64 位）。其他文件供应用自动更新和开发者使用，无需下载。`;
+
+const KEPT_TRADITIONAL = '您的設定與已儲存的清單都會保留。';
+const downloadTraditional = (version) =>
+  `**下載：** 下方的 \`WinOrchard_${version}_x64-setup.exe\`，適用於 Windows 10 與 11（64 位元）。其他檔案供應用程式自動更新與開發人員使用，無需下載。`;
 
 /** Every entry of the changelog: "## v1.0.0 — title" and what follows it. */
 export function entries(changelog) {
@@ -31,16 +35,39 @@ function entryFor(changelog, version, file) {
   return entry;
 }
 
-/** English first, then the Chinese translation, folded away on GitHub. The app shows the one in its own language. */
-export function releaseNotes(changelog, chineseChangelog, version) {
+/** English first, then the Chinese translations, folded away on GitHub. The app shows the one in its own language. */
+export function releaseNotes(changelog, simplifiedChangelog, version, traditionalChangelog) {
+  if (!traditionalChangelog) throw new Error('Pass docs/CHANGELOG.zh-Hant.md as the fourth argument.');
   const english = entryFor(changelog, version, 'CHANGELOG.md');
-  const chinese = entryFor(chineseChangelog, version, 'CHANGELOG.zh-CN.md');
-  const problems = translationProblems(english.body, chinese.body);
-  if (problems.length > 0) throw new Error(`docs/CHANGELOG.zh-CN.md, v${version}: ${problems.join('; ')}`);
+  const simplified = entryFor(simplifiedChangelog, version, 'CHANGELOG.zh-Hans.md');
+  const traditional = entryFor(traditionalChangelog, version, 'CHANGELOG.zh-Hant.md');
+  for (const [file, translated] of [
+    ['CHANGELOG.zh-Hans.md', simplified],
+    ['CHANGELOG.zh-Hant.md', traditional],
+  ]) {
+    const problems = translationProblems(english.body, translated.body);
+    if (problems.length > 0) throw new Error(`docs/${file}, v${version}: ${problems.join('; ')}`);
+  }
   const parts = [
     ...[`**${english.title}**`, english.body, KEPT, END_OF_NOTES, download(version)],
-    ...['<details>\n<summary>简体中文</summary>', translationMark('zh-CN')],
-    ...[`**${chinese.title}**`, chinese.body, KEPT_CHINESE, END_OF_NOTES, downloadChinese(version), '</details>'],
+    ...['<details>\n<summary>简体中文</summary>', translationMark('zh-Hans')],
+    ...[
+      `**${simplified.title}**`,
+      simplified.body,
+      KEPT_SIMPLIFIED,
+      END_OF_NOTES,
+      downloadSimplified(version),
+      '</details>',
+    ],
+    ...['<details>\n<summary>繁體中文</summary>', translationMark('zh-Hant')],
+    ...[
+      `**${traditional.title}**`,
+      traditional.body,
+      KEPT_TRADITIONAL,
+      END_OF_NOTES,
+      downloadTraditional(version),
+      '</details>',
+    ],
   ];
   return parts.join('\n\n') + '\n';
 }
@@ -48,7 +75,9 @@ export function releaseNotes(changelog, chineseChangelog, version) {
 if (import.meta.main) {
   const read = (file) => readFileSync(new URL(`../docs/${file}`, import.meta.url), 'utf8');
   try {
-    process.stdout.write(releaseNotes(read('CHANGELOG.md'), read('CHANGELOG.zh-CN.md'), process.argv[2]));
+    process.stdout.write(
+      releaseNotes(read('CHANGELOG.md'), read('CHANGELOG.zh-Hans.md'), process.argv[2], read('CHANGELOG.zh-Hant.md')),
+    );
   } catch (error) {
     console.error(error.message);
     process.exit(1);

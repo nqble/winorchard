@@ -102,7 +102,7 @@ theme.
 
 ### Languages
 
-English and Simplified Chinese.
+English, Simplified Chinese and Traditional Chinese.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chinese-dark.png">

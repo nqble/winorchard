@@ -346,7 +346,7 @@ places as a parameter: a temporary folder tree and a test key under `HKCU\Softwa
   still there, gone after a delay, 3010, 1605, cancelled.
 - **Helper script:** run without administrator rights on a temporary folder in place of Windows' own, as the test for
   shared shortcuts does. Anything not allowed is refused.
-- **Window:** which rows are ticked; the queue's texts for each action, in both languages.
+- **Window:** which rows are ticked; the queue's texts for each action, in every language.
 - **By hand, before release, in Windows Sandbox or a virtual machine:** one app of each kind (NSIS, Inno Setup, MSI for
   all accounts, MSI for one account, Store, portable), with Yes and with No to Windows' prompt.
 
