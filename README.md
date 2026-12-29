@@ -35,7 +35,7 @@
 
 - 🍎 **Everything in one place.** Update, find, install and uninstall apps without typing a command.
 - 🛡️ **One administrator prompt.** Update many apps and Windows asks once, not for each.
-- 🪶 **Light.** The installer is about 2.5 MB. The app uses about 0% CPU when idle and gives its window's memory back.
+- 🪶 **Light.** The installer is about 7 MB. The app uses about 0% CPU when idle and gives its window's memory back.
 - 🪟 **At home on Windows 11.** Mica, Windows' own fonts and controls, light and dark.
 - 🔒 **Careful by design.** It only installs what you picked, and never changes Windows or firewall settings.
 
