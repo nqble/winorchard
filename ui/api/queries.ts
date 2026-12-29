@@ -5,6 +5,7 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { commands, type LeftBehind } from '../bindings';
 import { api, type Package } from './client';
+import { readLastTools, saveLastTools } from '../tools/lastTools';
 import { KEEP_LAST_ANSWER, QUERY_DEFAULTS } from './queryDefaults';
 
 export const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS });
@@ -115,8 +116,18 @@ export function useTopgradeAvailable(active: boolean) {
   return useQuery({ queryKey: ['topgrade-available'], queryFn: api.topgradeAvailable, enabled: active });
 }
 
+/** Looking takes Topgrade seconds, so the last list is shown until then: `isPlaceholderData` says it's that one. */
 export function useTopgradeSteps(active: boolean) {
-  return useQuery({ queryKey: ['topgrade-steps'], queryFn: api.topgradeSteps, enabled: active });
+  return useQuery({
+    queryKey: ['topgrade-steps'],
+    queryFn: async () => {
+      const steps = await api.topgradeSteps();
+      saveLastTools(steps);
+      return steps;
+    },
+    enabled: active,
+    placeholderData: readLastTools,
+  });
 }
 
 export function useStepPreview(id: string | null | undefined) {

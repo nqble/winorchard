@@ -21,12 +21,15 @@ use specta::Type;
 use crate::app_info;
 use log::Stream;
 use process::End;
-use steps::{NEVER_RUN, TopgradeStep};
+use steps::TopgradeStep;
 
 /// Keeps Topgrade's console window from flashing up (Windows' CREATE_NO_WINDOW).
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BUSY: &str = "Topgrade is already running.";
 pub const NOT_OFFERED: &str = "Look for tools again, then choose one from the list.";
+/// Topgrade checks its steps one after another, which takes 10 seconds and more. Four dry runs at once, each with a
+/// share of the steps, take about a third; more gain nothing, because then the slowest step sets the time.
+const DRY_RUNS: usize = 4;
 /// The `source` of a tool in the queue, where an app has "winget" or "msstore".
 pub const SOURCE: &str = "topgrade";
 
@@ -64,25 +67,11 @@ impl Topgrade {
         if known.is_empty() {
             return Err("Could not read the installed Topgrade version’s step list.".into());
         }
-        let mut args = vec![
-            "--dry-run",
-            "--show-skipped",
-            "--no-ask-retry",
-            "--notify-end",
-            "never",
-            "--disable",
-        ];
-        args.extend(NEVER_RUN);
-        let report = run(&args, true)?;
-        if !steps::has_summary(&report.output) {
-            let reason = if report.output.is_empty() {
-                "Topgrade returned no summary.".into()
-            } else {
-                report.output
-            };
-            return Err(reason);
+        let mut found = Vec::new();
+        for report in dry_runs(&steps::shares(&known, DRY_RUNS)) {
+            found.extend(steps::from_summary(&report?, &known));
         }
-        let found = steps::from_summary(&report.output, &known);
+        steps::sort(&mut found);
         *self.offered_steps()? = found.iter().filter_map(|step| step.id.clone()).collect();
         Ok(found)
     }
@@ -119,6 +108,36 @@ impl Topgrade {
         self.offered
             .lock()
             .map_err(|_| "Topgrade step list unavailable.".to_owned())
+    }
+}
+
+/// What a dry run of each share of the steps reports, all at the same time.
+fn dry_runs(shares: &[Vec<&str>]) -> Vec<Result<String, String>> {
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = shares.iter().map(|ids| scope.spawn(|| dry_run(ids))).collect();
+        runs.into_iter()
+            .map(|run| run.join().unwrap_or_else(|_| Err("Topgrade's check stopped.".into())))
+            .collect()
+    })
+}
+
+fn dry_run(ids: &[&str]) -> Result<String, String> {
+    let mut args = vec![
+        "--dry-run",
+        "--show-skipped",
+        "--no-ask-retry",
+        "--notify-end",
+        "never",
+        "--only",
+    ];
+    args.extend(ids);
+    let report = run(&args, true)?.output;
+    if steps::has_summary(&report) {
+        Ok(report)
+    } else if report.is_empty() {
+        Err("Topgrade returned no summary.".into())
+    } else {
+        Err(report)
     }
 }
 

@@ -6,6 +6,7 @@ import { queryClient, showCachedUpdates } from '../api/queries';
 import { commands } from '../bindings';
 import { Button } from '../components/Button';
 import { Switch } from '../components/Switch';
+import { forgetLastTools } from '../tools/lastTools';
 
 type Options = { sample: boolean; failures: boolean };
 
@@ -147,6 +148,7 @@ export function Developer({ busy, resetSettings }: Props) {
     const result = await commands.developerClearCache();
     if (result.status === 'error') throw new Error(result.error);
     await queryClient.cancelQueries();
+    forgetLastTools();
     queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'updates' });
     queryClient.setQueryData(['updates'], []);
     setMessage(TEXT.cleared);

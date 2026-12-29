@@ -35,6 +35,42 @@ pub fn known_ids(help: &str) -> BTreeSet<&str> {
         .unwrap_or_default()
 }
 
+/// The steps WinOrchard may run, dealt out over so many dry runs. Dealt like cards, because neighbours such as the
+/// `github_cli_…` steps are often there together. Never an empty share: without a step after `--only`, Topgrade fails.
+pub fn shares<'a>(known: &BTreeSet<&'a str>, count: usize) -> Vec<Vec<&'a str>> {
+    let mut shares = vec![Vec::new(); count];
+    for (number, id) in known.iter().filter(|id| !NEVER_RUN.contains(id)).enumerate() {
+        shares[number % count].push(*id);
+    }
+    shares.retain(|share| !share.is_empty());
+    shares
+}
+
+/// What Topgrade updates first, in its order, because other tools need it: `cargo` builds with the Rust that `rustup`
+/// brings, and `node` updates tools that come after it.
+const FIRST: [&str; 12] = [
+    "wsl",
+    "wsl_update",
+    "chocolatey",
+    "scoop",
+    "microsoft_store",
+    "mise",
+    "rustup",
+    "juliaup",
+    "dotnet",
+    "cargo",
+    "pip3",
+    "node",
+];
+
+/// Puts steps from several dry runs in one order, which "Update all" follows: `FIRST`, then the others by name.
+pub fn sort(steps: &mut [TopgradeStep]) {
+    steps.sort_by_cached_key(|step| {
+        let place = FIRST.iter().position(|first| step.id.as_deref() == Some(*first));
+        (place.unwrap_or(FIRST.len()), step.name.to_lowercase())
+    });
+}
+
 /// Whether Topgrade got as far as its summary, which with `--show-skipped` names every step.
 pub fn has_summary(report: &str) -> bool {
     words::summary(report).is_some_and(|summary| summary.lines().any(|line| split_line(line).is_some()))
@@ -200,6 +236,34 @@ mod tests {
         let found = from_summary("―― 12:00:00 - Summary ――\nvim: OK\nNeovim: OK\nvoom: OK", &known);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id.as_deref(), Some("vim"));
+    }
+
+    #[test]
+    fn every_step_that_may_run_is_in_one_share() {
+        let known = BTreeSet::from(["a", "b", "c", "d", "e", "winget", "system"]);
+        assert_eq!(shares(&known, 2), [vec!["a", "c", "e"], vec!["b", "d"]]);
+        assert_eq!(shares(&BTreeSet::from(["a", "winget"]), 4), [["a"]], "no empty share");
+    }
+
+    #[test]
+    fn what_others_need_comes_first_then_by_name() {
+        let step = |name: &str, id: &str| TopgradeStep {
+            name: name.into(),
+            id: Some(id.into()),
+            status: READY.into(),
+        };
+        let mut steps = [
+            step("Tailscale", "tailscale"),
+            step("cargo", "cargo"),
+            step("bun", "bun"),
+            step("rustup", "rustup"),
+            step("Scoop", "scoop"),
+        ];
+        sort(&mut steps);
+        assert_eq!(
+            steps.map(|step| step.name),
+            ["Scoop", "rustup", "cargo", "bun", "Tailscale"]
+        );
     }
 
     #[test]

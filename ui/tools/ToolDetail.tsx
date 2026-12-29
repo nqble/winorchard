@@ -119,7 +119,7 @@ function NotHere({ step }: { step: TopgradeStep }) {
 }
 
 function Updatable({ tool, state }: { tool: Tool; state: ToolsState }) {
-  const { item, preview, include, groups } = state;
+  const { item, confirmed, preview, include, groups } = state;
   const { add } = useQueue();
   const [asking, setAsking] = useState(false);
   const running = item?.state === 'running';
@@ -149,7 +149,7 @@ function Updatable({ tool, state }: { tool: Tool; state: ToolsState }) {
             <Button
               variant="accent"
               minWidth={80}
-              disabled={!canAdd(item)}
+              disabled={!confirmed || !canAdd(item)}
               onClick={() => add([toolPackage(tool)], 'update')}
             >
               {item?.state === 'waiting' ? TEXT.waiting : TEXT.update}
