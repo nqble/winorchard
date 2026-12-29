@@ -35,7 +35,7 @@ const TEXT = {
 
 export function ToolList({ state }: { state: ToolsState }) {
   const { queue, add } = useQueue();
-  const { steps, available, updating } = state;
+  const { steps, confirmed, available, updating } = state;
   const { included, leftOut, unavailable } = state.groups;
   const looking = steps.isFetching || available.isFetching;
   const left = included.map(toolPackage).filter((pkg) => canAdd(findItem(queue, pkg)));
@@ -52,7 +52,7 @@ export function ToolList({ state }: { state: ToolsState }) {
         <Button square label={TEXT.lookAgain} disabled={looking || updating} onClick={state.lookAgain}>
           <Glyph name="refresh" size={14} />
         </Button>
-        <Button variant="accent" disabled={left.length === 0} onClick={() => add(left, 'update')}>
+        <Button variant="accent" disabled={!confirmed || left.length === 0} onClick={() => add(left, 'update')}>
           {TEXT.updateAll}
         </Button>
       </div>

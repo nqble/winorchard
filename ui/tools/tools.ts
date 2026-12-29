@@ -99,7 +99,7 @@ export function withTool(choices: Choices, id: string, include: boolean): Choice
   return { toolsOff: include ? toolsOff : [...toolsOff, id], toolsOn };
 }
 
-/** The list's three parts, each in Topgrade's order. */
+/** The list's three parts, each in the order Rust gives them. */
 export function groupTools(steps: TopgradeStep[], choices: Choices) {
   const ready = steps.filter(isReady);
   return {

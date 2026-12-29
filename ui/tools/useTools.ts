@@ -14,6 +14,8 @@ export function useTools(active: boolean, choices: Choices, include: (id: string
   // Topgrade can't look for tools while it updates one.
   const updating = withState(queue, 'running').some((item) => isTool(item.pkg));
   const steps = useTopgradeSteps(active && available.data === true && !updating);
+  // The last list can hold a tool that is gone, so nothing on it can be updated or previewed yet.
+  const confirmed = !steps.isPlaceholderData;
   /** A name, because a tool that can't be updated may have no id; or an id, from the queue's card. */
   const [chosen, setChosen] = useState<string | null>(null);
 
@@ -21,12 +23,13 @@ export function useTools(active: boolean, choices: Choices, include: (id: string
   const selected = found.find((step) => step.name === chosen || step.id === chosen) ?? null;
   const item = selected && isReady(selected) ? findItem(queue, toolPackage(selected)) : undefined;
   // Once it runs, its log shows the commands.
-  const previewed = active && selected && isReady(selected) && (!item || item.state === 'waiting');
+  const previewed = active && confirmed && selected && isReady(selected) && (!item || item.state === 'waiting');
   const preview = useStepPreview(previewed ? selected.id : undefined);
 
   return {
     available,
     steps,
+    confirmed,
     updating,
     groups: groupTools(found, choices),
     selected,

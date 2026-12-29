@@ -12,6 +12,10 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 - **Your own files stay.** If the app's folder still has files in it, WinOrchard shows it but never removes it.
 - **Traditional Chinese and system default.** The window, tray menu and release notes are now available in 繁體中文, alongside English and Simplified Chinese; the first start uses Windows' own language.
 
+### ⚡ Performance — v1.2.0 vs v1.1.0
+
+- **The Tools tab is quicker.** It shows the tools found last time at once, while Topgrade looks again. That check now runs in four parts side by side and takes about a third of the time.
+
 ## v1.1.0 — the Installed tab, and uninstalling
 
 ### ✨ New
