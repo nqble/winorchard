@@ -46,20 +46,18 @@ impl Admin {
         }
         self.asked.extend(waiting.iter().map(|pkg| pkg.id.clone()));
         queue.change(app, |view| view.asking_for_admin = true);
-        let granted = self.ask(&waiting);
+        let declined = self.take(Helper::start(&waiting));
         queue.change(app, |view| {
             view.asking_for_admin = false;
-            view.admin_declined = !granted;
+            view.admin_declined = declined;
         });
     }
 
-    fn ask(&mut self, packages: &[Package]) -> bool {
-        match Helper::start(packages) {
-            Start::Ready(helper) => {
-                self.helper = Some(helper);
-                return true;
-            }
-            Start::Declined => {}
+    /// Keeps the helper, if there is one. Returns whether the person said No.
+    fn take(&mut self, start: Start) -> bool {
+        match start {
+            Start::Ready(helper) => self.helper = Some(helper),
+            Start::Declined => return true,
             Start::Failed(reason) => debug::log(&format!("No administrator helper: {reason}")),
         }
         false
@@ -127,6 +125,14 @@ mod tests {
             "one new app isn't worth it"
         );
         assert!(worth_asking(&[b, c, package("D.D")], &asked));
+    }
+
+    /// The queue says "You said No to the Windows prompt" by this.
+    #[test]
+    fn a_helper_that_didnt_start_is_not_a_no() {
+        let mut admin = Admin::default();
+        assert!(admin.take(Start::Declined));
+        assert!(!admin.take(Start::Failed("The administrator helper didn't start".into())));
     }
 
     #[test]
