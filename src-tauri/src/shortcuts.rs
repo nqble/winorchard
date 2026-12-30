@@ -70,10 +70,14 @@ impl Before {
     /// Removes the shortcuts that are new since. Returns those that need administrator rights.
     pub fn remove_new(&self) -> Vec<PathBuf> {
         let mut need_admin = Vec::new();
-        if self.action == Action::Update && self.one_is_gone() {
+        // An update may also move its shortcut to the other desktop.
+        if self.action == Action::Update && self.folders.iter().any(|folder| self.one_is_gone(folder)) {
             return need_admin;
         }
         for folder in &self.folders {
+            if self.one_is_gone(folder) {
+                continue;
+            }
             for file in shortcuts_in(folder, &mut Vec::new()) {
                 // In any capitals: an installer may write "App.lnk" anew as "APP.lnk", and to Windows that is one file.
                 if self.known.iter().chain(&self.unread).any(|old| is_in(&file, old)) {
@@ -92,9 +96,12 @@ impl Before {
         need_admin
     }
 
-    /// An update that renames its shortcut ("App 5.1" to "App 5.3") deletes the one the user kept: the new one stays.
-    fn one_is_gone(&self) -> bool {
-        self.known.iter().any(|file| !file.exists())
+    /// An update that renames its shortcut ("App 5.1" to "App 5.3") deletes the one the user kept: the new one stays. So
+    /// does one the person renames meanwhile.
+    fn one_is_gone(&self, folder: &Folder) -> bool {
+        self.known
+            .iter()
+            .any(|file| is_in(file, &folder.root) && !file.exists())
     }
 }
 
@@ -231,6 +238,23 @@ mod tests {
         assert!(before.remove_new().is_empty());
         assert!(!new.exists());
         assert!(old.exists() && document.exists() && in_a_folder.exists());
+    }
+
+    #[test]
+    fn a_shortcut_someone_renames_during_an_install_stays() {
+        let (desktop, shared) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mine = touch(desktop.path().join("Old name.lnk"));
+        let folders = [&desktop, &shared].map(|folder| Folder {
+            root: folder.path().into(),
+            is_start_menu: false,
+        });
+        let before = Before::look_in(folders.into(), Action::Install);
+        let renamed = desktop.path().join("My name.lnk");
+        fs::rename(mine, &renamed).unwrap();
+        let unwanted = touch(shared.path().join("App.lnk"));
+        assert!(before.remove_new().is_empty());
+        assert!(renamed.exists());
+        assert!(!unwanted.exists(), "nothing was renamed there");
     }
 
     /// The desktop may lie on a drive that is out of reach for a moment.
