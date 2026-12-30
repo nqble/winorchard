@@ -4,7 +4,6 @@
 //! wanted. Those in the folders all accounts share need administrator rights: the queue collects them and asks once
 //! (`elevated::delete_shared_shortcuts`). Microsoft Store apps are always in the Start menu; they have no such file.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -38,7 +37,7 @@ struct Folder {
 /// The shortcuts there were before an install or update, in the folders where new ones aren't wanted.
 pub struct Before {
     folders: Vec<Folder>,
-    known: HashSet<PathBuf>,
+    known: Vec<PathBuf>,
     /// Folders that couldn't be read then: what is in them may have been there all along.
     unread: Vec<PathBuf>,
     action: Action,
@@ -76,7 +75,8 @@ impl Before {
         }
         for folder in &self.folders {
             for file in shortcuts_in(folder, &mut Vec::new()) {
-                if self.known.contains(&file) || self.unread.iter().any(|unread| is_in(&file, unread)) {
+                // In any capitals: an installer may write "App.lnk" anew as "APP.lnk", and to Windows that is one file.
+                if self.known.iter().chain(&self.unread).any(|old| is_in(&file, old)) {
                     continue;
                 }
                 match fs::remove_file(&file) {
@@ -244,6 +244,21 @@ mod tests {
             assert!(before.remove_new().is_empty());
             assert!(mine.exists(), "it may have been there all along");
             fs::remove_dir_all(&desktop).unwrap();
+        }
+    }
+
+    /// To Windows "App.lnk" and "APP.lnk" are the same file.
+    #[test]
+    fn a_shortcut_that_comes_back_in_other_capitals_isnt_new() {
+        let desktop = tempfile::tempdir().unwrap();
+        for action in [Action::Install, Action::Update] {
+            let mine = touch(desktop.path().join("Example App.lnk"));
+            let before = look_before(action, desktop.path(), false);
+            fs::remove_file(&mine).unwrap();
+            touch(desktop.path().join("EXAMPLE App.lnk"));
+            assert!(before.remove_new().is_empty());
+            assert!(mine.exists());
+            fs::remove_file(&mine).unwrap();
         }
     }
 
