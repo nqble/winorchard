@@ -185,7 +185,8 @@ fn count_missing(before: &[Entry], now: &[Entry]) -> usize {
 }
 
 /// Waits for the app to leave winget's list. Asking winget is slow, so only when one more entry is `missing`: the first may
-/// be another app's, or one of several this app has. And once more at the end, as winget can be late.
+/// be another app's, or one of several this app has. Again at the next look if winget gave no answer, and once more at the
+/// end, as it can be late.
 fn wait_until_gone(
     missing: impl Fn() -> usize,
     is_listed: impl Fn() -> Result<bool, String>,
@@ -195,9 +196,13 @@ fn wait_until_gone(
     let known = Cell::new(0);
     let is_gone = || {
         let now = missing();
-        now > known.replace(now) && is_listed() == Ok(false)
+        let answer = if now > known.get() { is_listed() } else { Ok(true) };
+        if answer.is_ok() {
+            known.set(now);
+        }
+        answer == Ok(false)
     };
-    Ok(wait_until(is_gone, longest, every) || (known.get() > 0 && !is_listed()?))
+    Ok(wait_until(is_gone, longest, every) || (missing() > 0 && !is_listed()?))
 }
 
 /// Looks at least once. Returns whether it happened in time.
@@ -373,6 +378,31 @@ mod tests {
             Ok(true)
         );
         assert_eq!(asked.get(), 2, "winget is slow: only when one more is gone");
+    }
+
+    /// winget sometimes fails while it is busy: waiting for the time to be up would hold up the queue.
+    #[test]
+    fn winget_is_asked_again_soon_when_it_gave_no_answer() {
+        let asked = Cell::new(0);
+        let busy_once = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 {
+                Err("busy".into())
+            } else {
+                Ok(false)
+            }
+        };
+        let (longest, start) = (Duration::from_secs(5), Instant::now());
+        assert_eq!(
+            wait_until_gone(|| 1, busy_once, longest, Duration::from_millis(1)),
+            Ok(true)
+        );
+        assert!(start.elapsed() < longest);
+        let always_busy = || Err("busy".to_string());
+        assert_eq!(
+            wait_until_gone(|| 1, always_busy, Duration::ZERO, LOOK_EVERY),
+            Err("busy".into())
+        );
     }
 
     #[test]

@@ -144,7 +144,7 @@ Uninstalling is a third `Action` in the queue, so it never runs beside an instal
 3. Wait until an uninstall entry has disappeared: up to 60 seconds after a silent uninstaller, up to 10 minutes after one
    with a window. This looks once a second, only during the run.
 4. Then ask winget for its list once more. The app is off it: done. Still on it: the entry may have been another app's, so
-   wait on, and ask again when the next one goes and when the time is up. Still on it then: the message "The app is still
+   wait on, and ask again when the next one goes, when winget gave no answer and when the time is up. Still on it then: the message "The app is still
    installed…", whatever winget said before.
 5. Look again, and work out what stayed.
 
