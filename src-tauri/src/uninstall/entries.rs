@@ -133,14 +133,18 @@ fn packed(product: &str) -> Option<String> {
     Some(packed)
 }
 
-/// The entry of an app winget lists. An app outside the catalog has its place and key in the id. For the others only the
-/// name is left: `None` unless exactly one entry fits, or one of several fits exactly.
+/// The entry of an app winget lists. An app outside the catalog has its place and key in the id, a Store app has no entry. For the
+/// others only the name is left: `None` unless exactly one entry fits, or one of several fits exactly.
 pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entry> {
     if id.to_ascii_uppercase().starts_with(r"ARP\") {
         return entries.iter().find(|entry| {
             let known = format!("{}{}", entry.place.winget_prefix(), entry.key);
             known.eq_ignore_ascii_case(id)
         });
+    }
+    // Windows doesn't list Store apps here: whatever has the name is another app.
+    if id.to_ascii_uppercase().starts_with(r"MSIX\") {
+        return None;
     }
     let fitting = entries.iter().filter(|entry| per_user::is_same_app(&entry.name, name));
     let fitting: Vec<&Entry> = fitting.collect();
@@ -234,6 +238,13 @@ pub mod tests {
         assert_eq!(of_app(&entries, "Some.Id", "Orchard"), Some(&entries[0]));
         let twice = [entries[0].clone(), entry(Place::Machine64, "c", "Orchard")];
         assert_eq!(of_app(&twice, "Some.Id", "Orchard"), None, "either may be it");
+    }
+
+    #[test]
+    fn a_store_app_has_no_entry_even_when_another_starts_with_its_name() {
+        let entries = [entry(Place::User, "a", "Orchard Add-in")];
+        let id = r"MSIX\Orchard_1.0_x64__8wekyb3d8bbwe";
+        assert_eq!(of_app(&entries, id, "Orchard"), None);
     }
 
     /// On a key of its own under `HKCU\Software`, deleted afterwards.
