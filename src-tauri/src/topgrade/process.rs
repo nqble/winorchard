@@ -16,7 +16,7 @@ use windows_sys::Win32::System::JobObjects::{
 use super::log::Stream;
 
 /// How often the window hears about new output, and how soon Stop is noticed.
-const BEAT: Duration = Duration::from_millis(100);
+pub const BEAT: Duration = Duration::from_millis(100);
 /// A program left running in the background, such as a build server, can keep the output open after the tool ended.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 /// Pieces of output waiting to be read; a tool that prints faster waits.
