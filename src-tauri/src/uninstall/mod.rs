@@ -7,6 +7,7 @@ pub mod entries;
 mod outcome;
 pub mod store;
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -154,8 +155,9 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
     if entry.is_none() && store::is_removed(&package.id, &store_packages) {
         return Ok(done(restart_needed));
     }
-    let is_gone = || is_missing_one(before, &entries::all());
-    if wait_until(is_gone, longest_wait(&package.id, entry), LOOK_EVERY) && !is_listed(package)? {
+    let missing = || count_missing(before, &entries::all());
+    let longest = longest_wait(&package.id, entry);
+    if wait_until_gone(missing, || is_listed(package), longest, LOOK_EVERY)? {
         return Ok(done(restart_needed));
     }
     Err(STILL_THERE.into())
@@ -177,9 +179,25 @@ fn longest_wait(id: &str, entry: Option<&Entry>) -> Duration {
     }
 }
 
-fn is_missing_one(before: &[Entry], now: &[Entry]) -> bool {
+fn count_missing(before: &[Entry], now: &[Entry]) -> usize {
     let is_there = |old: &Entry| now.iter().any(|entry| entry.place == old.place && entry.key == old.key);
-    before.iter().any(|old| !is_there(old))
+    before.iter().filter(|old| !is_there(old)).count()
+}
+
+/// Waits for the app to leave winget's list. Asking winget is slow, so only when one more entry is `missing`: the first may
+/// be another app's, or one of several this app has. And once more at the end, as winget can be late.
+fn wait_until_gone(
+    missing: impl Fn() -> usize,
+    is_listed: impl Fn() -> Result<bool, String>,
+    longest: Duration,
+    every: Duration,
+) -> Result<bool, String> {
+    let known = Cell::new(0);
+    let is_gone = || {
+        let now = missing();
+        now > known.replace(now) && is_listed() == Ok(false)
+    };
+    Ok(wait_until(is_gone, longest, every) || (known.get() > 0 && !is_listed()?))
 }
 
 /// Looks at least once. Returns whether it happened in time.
@@ -218,8 +236,6 @@ fn run_script(prelude: &str, script: &str, package: &Package, mode: &str) -> Res
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
     use super::entries::Place;
     use super::entries::tests::entry;
     use super::*;
@@ -339,11 +355,48 @@ mod tests {
         assert_eq!(longest_wait(r"MSIX\A_1.0", None), Duration::ZERO);
     }
 
+    /// Another app's entry goes at the second look, the app's own at the fourth.
+    #[test]
+    fn another_apps_entry_doesnt_end_the_wait() {
+        let (looks, asked) = (Cell::new(0), Cell::new(0));
+        let missing = || {
+            looks.set(looks.get() + 1);
+            [0, 0, 1, 1, 2][looks.get().min(4)]
+        };
+        let is_listed = || {
+            asked.set(asked.get() + 1);
+            Ok(looks.get() < 4)
+        };
+        let every = Duration::from_millis(1);
+        assert_eq!(
+            wait_until_gone(missing, is_listed, Duration::from_secs(5), every),
+            Ok(true)
+        );
+        assert_eq!(asked.get(), 2, "winget is slow: only when one more is gone");
+    }
+
+    #[test]
+    fn winget_is_asked_once_more_when_the_time_is_up() {
+        let asked = Cell::new(0);
+        let late = || {
+            asked.set(asked.get() + 1);
+            Ok(asked.get() < 2)
+        };
+        let no_time = Duration::ZERO;
+        assert_eq!(wait_until_gone(|| 1, late, no_time, LOOK_EVERY), Ok(true));
+        assert_eq!(wait_until_gone(|| 1, || Ok(true), no_time, LOOK_EVERY), Ok(false));
+        assert_eq!(
+            wait_until_gone(|| 0, || Ok(false), no_time, LOOK_EVERY),
+            Ok(false),
+            "nothing went"
+        );
+    }
+
     #[test]
     fn the_wait_ends_when_an_entry_is_gone_or_the_time_is_up() {
         let (a, b) = (entry(Place::User, "a", "A"), entry(Place::Machine64, "a", "A"));
-        assert!(is_missing_one(&[a.clone(), b.clone()], std::slice::from_ref(&b)));
-        assert!(!is_missing_one(std::slice::from_ref(&b), &[a, b.clone()]));
+        assert_eq!(count_missing(&[a.clone(), b.clone()], std::slice::from_ref(&b)), 1);
+        assert_eq!(count_missing(std::slice::from_ref(&b), &[a, b.clone()]), 0);
         let looks = Cell::new(0);
         let third_time = || {
             looks.set(looks.get() + 1);
