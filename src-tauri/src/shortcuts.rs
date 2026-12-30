@@ -5,14 +5,15 @@
 //! (`elevated::delete_shared_shortcuts`). Microsoft Store apps are always in the Start menu; they have no such file.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 
 use crate::debug;
+use crate::in_use::is_in;
 use crate::winget::Action;
 
 /// Start menu folders are one or two levels deep; this only guards against a folder that links back to itself.
@@ -38,6 +39,8 @@ struct Folder {
 pub struct Before {
     folders: Vec<Folder>,
     known: HashSet<PathBuf>,
+    /// Folders that couldn't be read then: what is in them may have been there all along.
+    unread: Vec<PathBuf>,
     action: Action,
 }
 
@@ -52,8 +55,17 @@ impl Before {
     }
 
     fn look_in(folders: Vec<Folder>, action: Action) -> Self {
-        let known = folders.iter().flat_map(shortcuts_in).collect();
-        Self { folders, known, action }
+        let mut unread = Vec::new();
+        let known = folders
+            .iter()
+            .flat_map(|folder| shortcuts_in(folder, &mut unread))
+            .collect();
+        Self {
+            folders,
+            known,
+            unread,
+            action,
+        }
     }
 
     /// Removes the shortcuts that are new since. Returns those that need administrator rights.
@@ -63,8 +75,8 @@ impl Before {
             return need_admin;
         }
         for folder in &self.folders {
-            for file in shortcuts_in(folder) {
-                if self.known.contains(&file) {
+            for file in shortcuts_in(folder, &mut Vec::new()) {
+                if self.known.contains(&file) || self.unread.iter().any(|unread| is_in(&file, unread)) {
                     continue;
                 }
                 match fs::remove_file(&file) {
@@ -72,7 +84,7 @@ impl Before {
                         debug::log(&format!("Removed the new shortcut {}", file.display()));
                         remove_empty_folder(&file, &folder.root);
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => need_admin.push(file),
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => need_admin.push(file),
                     Err(error) => debug::problem(&format!("Removing the shortcut {}: {error}", file.display())),
                 }
             }
@@ -111,21 +123,24 @@ fn unwanted_folders(app: &AppHandle, wanted: Shortcuts) -> Vec<Folder> {
     folders
 }
 
-fn shortcuts_in(folder: &Folder) -> Vec<PathBuf> {
+fn shortcuts_in(folder: &Folder, unread: &mut Vec<PathBuf>) -> Vec<PathBuf> {
     let mut found = Vec::new();
     collect(
         &folder.root,
         if folder.is_start_menu { MAX_DEPTH } else { 0 },
         &mut found,
+        unread,
     );
     found
 }
 
-fn collect(folder: &Path, levels_below: usize, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(folder) else {
+fn collect(folder: &Path, levels_below: usize, found: &mut Vec<PathBuf>, unread: &mut Vec<PathBuf>) {
+    let entries = fs::read_dir(folder).and_then(Iterator::collect::<io::Result<Vec<_>>>);
+    let Ok(entries) = entries else {
+        unread.push(folder.into());
         return;
     };
-    for entry in entries.flatten() {
+    for entry in entries {
         let path = entry.path();
         // Doesn't follow links, so nothing outside these folders is ever found.
         let Ok(kind) = entry.file_type() else {
@@ -134,7 +149,7 @@ fn collect(folder: &Path, levels_below: usize, found: &mut Vec<PathBuf>) {
         if kind.is_file() && is_shortcut(&path) {
             found.push(path);
         } else if kind.is_dir() && levels_below > 0 && !entry.file_name().eq_ignore_ascii_case(AUTOSTART_FOLDER) {
-            collect(&path, levels_below - 1, found);
+            collect(&path, levels_below - 1, found, unread);
         }
     }
 }
@@ -216,6 +231,20 @@ mod tests {
         assert!(before.remove_new().is_empty());
         assert!(!new.exists());
         assert!(old.exists() && document.exists() && in_a_folder.exists());
+    }
+
+    /// The desktop may lie on a drive that is out of reach for a moment.
+    #[test]
+    fn nothing_goes_from_a_folder_that_couldnt_be_read_before() {
+        let place = tempfile::tempdir().unwrap();
+        let desktop = place.path().join("Desktop");
+        for action in [Action::Install, Action::Update] {
+            let before = look_before(action, &desktop, false);
+            let mine = touch(desktop.join("Mine.lnk"));
+            assert!(before.remove_new().is_empty());
+            assert!(mine.exists(), "it may have been there all along");
+            fs::remove_dir_all(&desktop).unwrap();
+        }
     }
 
     #[test]
