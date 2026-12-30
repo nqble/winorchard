@@ -251,7 +251,7 @@ mod tests {
         let mut journal = journal(&pc);
         journal.steps.push(Step {
             item: item(Kind::Folder, folder.to_str().unwrap()),
-            // As if found there: a test may not put anything in the real bin.
+            // Stands in for the older one in the bin.
             saved: Saved::Files(Some(older.clone())),
             done: false,
         });

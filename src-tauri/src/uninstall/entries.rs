@@ -133,8 +133,8 @@ fn packed(product: &str) -> Option<String> {
     Some(packed)
 }
 
-/// The entry of an app winget lists. An app outside the catalog has its place and key in the id, a Store app has no entry. For the
-/// others only the name is left: `None` unless exactly one entry fits, or one of several fits exactly.
+/// The entry of an app winget lists. An app outside the catalog has its place and key in the id, a Store app has no
+/// entry. For the others only the name is left: `None` unless exactly one entry fits, or one of several fits exactly.
 pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entry> {
     if id.to_ascii_uppercase().starts_with(r"ARP\") {
         return entries.iter().find(|entry| {
