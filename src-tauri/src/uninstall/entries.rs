@@ -151,14 +151,14 @@ pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entr
     match fitting[..] {
         [] => None,
         [only] => Some(only),
-        _ => only_exact(entries, name),
+        _ => only_exact(fitting, name),
     }
 }
 
 /// Both "Orchard" and "Orchard Plugins" start with "Orchard", one is it.
-pub fn only_exact<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
+pub fn only_exact<'a>(entries: impl IntoIterator<Item = &'a Entry>, name: &str) -> Option<&'a Entry> {
     let mut exact = entries
-        .iter()
+        .into_iter()
         .filter(|entry| names::is_same(names::app(&entry.name), names::app(name)));
     let first = exact.next()?;
     exact.next().is_none().then_some(first)
@@ -238,6 +238,9 @@ pub mod tests {
         assert_eq!(of_app(&entries, "Some.Id", "Orchard"), Some(&entries[0]));
         let twice = [entries[0].clone(), entry(Place::Machine64, "c", "Orchard")];
         assert_eq!(of_app(&twice, "Some.Id", "Orchard"), None, "either may be it");
+        let only_others =
+            ["Orchard 5.2 Docs", "Orchard 5.2 Tools", "Orchard 4.0"].map(|name| entry(Place::User, name, name));
+        assert_eq!(of_app(&only_others, "Some.Id", "Orchard 5.2"), None, "4.0 isn't it");
     }
 
     #[test]
