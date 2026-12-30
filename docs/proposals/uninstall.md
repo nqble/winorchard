@@ -255,7 +255,7 @@ Checked in Rust, whatever the evidence says:
    it: a task that couldn't come back stays.
 6. **A journal** for each app, `%LOCALAPPDATA%\WinOrchard\removed\<time>.json`, says what was removed and where it is now. It is written before each step, so a crash
    leaves a true record. **Undo** reads it: folders come back from the Recycle Bin, the rest from the export. It never
-   overwrites something that exists again; it says so instead. Journals older than 30 days are deleted at the next removal.
+   overwrites something that exists again; it says so instead. Journals older than 30 days are deleted at the next removal, except those of pages that are still open.
 7. **The log** gets counts and kinds. Paths contain the account's name, so "Report a problem" must hide them, with a test.
 8. **Sample mode** covers all of this with made-up apps and leftovers, and never touches a file.
 

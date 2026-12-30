@@ -79,9 +79,12 @@ pub fn new_name() -> String {
     format!("{}.json", now.as_millis())
 }
 
-/// The bin has been emptied by then, most likely.
-pub fn delete_old(folder: &Path) {
+/// The bin has been emptied by then, most likely. `shown`: the journals of the lists that are still there.
+pub fn delete_old(folder: &Path, shown: &[String]) {
     for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if shown.iter().any(|name| file.file_name() == name.as_str()) {
+            continue;
+        }
         let changed = file.metadata().and_then(|found| found.modified());
         let age = changed.ok().and_then(|changed| changed.elapsed().ok());
         if age.is_some_and(|age| age > KEPT) {
@@ -121,20 +124,19 @@ mod tests {
     }
 
     #[test]
-    fn only_old_journals_are_deleted() {
+    fn only_old_journals_no_list_leads_to_are_deleted() {
         let folder = tempfile::tempdir().unwrap();
-        let (old, new) = (folder.path().join("1.json"), folder.path().join("2.json"));
-        for file in [&old, &new] {
+        let [old, new, old_but_shown] = ["1.json", "2.json", "3.json"].map(|name| folder.path().join(name));
+        for file in [&old, &new, &old_but_shown] {
             fs::write(file, "[]").unwrap();
         }
         let long_ago = SystemTime::now() - KEPT - Duration::from_secs(60);
-        File::options()
-            .write(true)
-            .open(&old)
-            .unwrap()
-            .set_modified(long_ago)
-            .unwrap();
-        delete_old(folder.path());
+        for file in [&old, &old_but_shown] {
+            let file = File::options().write(true).open(file).unwrap();
+            file.set_modified(long_ago).unwrap();
+        }
+        delete_old(folder.path(), &["3.json".into()]);
         assert!(!old.exists() && new.exists());
+        assert!(old_but_shown.exists(), "its page still has Undo");
     }
 }

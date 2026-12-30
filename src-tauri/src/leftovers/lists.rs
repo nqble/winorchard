@@ -79,7 +79,10 @@ impl Leftovers {
         let is_ticked = |item: &Leftover| ticked.contains(&item.number) && item.reason != Reason::InstalledHere;
         let chosen: Vec<Leftover> = list.items.iter().filter(|item| is_ticked(item)).cloned().collect();
         let (stayed, removed) = match &list.journal {
-            Some(name) => remove_for_real(&list, name, chosen),
+            Some(name) => {
+                journal::delete_old(&journal_folder(), &self.journals());
+                remove_for_real(&list, name, chosen)
+            }
             None => remove_samples(&list, chosen),
         };
         self.edit(number, |list| {
@@ -123,6 +126,14 @@ impl Leftovers {
         })
     }
 
+    /// What Undo still needs.
+    fn journals(&self) -> Vec<String> {
+        self.change(|lists| {
+            let names = lists.iter().filter_map(|list| list.journal.clone());
+            names.collect()
+        })
+    }
+
     fn edit<T>(&self, number: u32, edit: impl FnOnce(&mut LeftBehind) -> T) -> Option<T> {
         self.change(|lists| lists.iter_mut().find(|list| list.number == number).map(edit))
     }
@@ -158,7 +169,6 @@ fn change_in<T>(lists: &mut Option<Vec<LeftBehind>>, file: &Path, edit: impl FnO
 
 /// What stayed, and all that is in the journal now.
 fn remove_for_real(list: &LeftBehind, name: &str, chosen: Vec<Leftover>) -> (Vec<Leftover>, Vec<Leftover>) {
-    journal::delete_old(&journal_folder());
     let stays = |item, problem| Leftover {
         problem: Some(problem),
         ..item
