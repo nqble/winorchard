@@ -41,11 +41,11 @@ impl Places {
 /// `gone`: the app's entry, and those of its parts that went with it. `pointers`: what opened a program before, and is
 /// still there.
 pub fn find(gone: &[Entry], pointers: &[Pointer], places: &Places, guard: &Guard) -> Vec<Leftover> {
-    let mut found = Vec::new();
+    let folders_of = |entry: &Entry| folders_named_by(&entry.folder, &[&entry.uninstall, &entry.icon]);
+    let own_folders: Vec<PathBuf> = gone.iter().flat_map(folders_of).collect();
+    let opened_it = pointers.iter().filter(|pointer| pointer.opens_from(&own_folders));
+    let mut found: Vec<Leftover> = opened_it.filter_map(Pointer::as_leftover).collect();
     for entry in gone {
-        let own_folders = folders_named_by(&entry.folder, &[&entry.uninstall, &entry.icon]);
-        let opened_it = pointers.iter().filter(|pointer| pointer.opens_from(&own_folders));
-        found.extend(opened_it.filter_map(Pointer::as_leftover));
         found.extend(install_folder(entry, guard));
         found.extend(data_folders(entry, &own_folders, places, guard));
         found.extend(registry_keys(entry, places, guard));
@@ -346,12 +346,14 @@ mod tests {
         let pc = Pc::new();
         let around = pc.root.join(r"Data\Example Player");
         with_file(&around.join("codecs"));
-        let gone = [
-            app("Example Player", Path::new("")),
-            app("Example Codecs", &around.join("codecs")),
-        ];
-        let found = find(&gone, &[], &places(&pc), &pc.guard(Vec::new()));
-        assert_eq!(reasons(&found), [(around.as_path(), Reason::InstalledHere)]);
+        let named = app("Example Codecs", &around.join("codecs"));
+        let mut only_by_uninstaller = app("Example Codecs", Path::new(""));
+        only_by_uninstaller.uninstall = around.join(r"codecs\uninstall.exe").to_string_lossy().into_owned();
+        for part in [named, only_by_uninstaller] {
+            let gone = [app("Example Player", Path::new("")), part];
+            let found = find(&gone, &[], &places(&pc), &pc.guard(Vec::new()));
+            assert_eq!(reasons(&found), [(around.as_path(), Reason::InstalledHere)]);
+        }
     }
 
     #[test]
