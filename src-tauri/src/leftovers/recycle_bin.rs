@@ -37,9 +37,10 @@ pub fn put_in(path: &Path) -> Result<Option<PathBuf>, Problem> {
     // Windows' file dialogs and operations want a thread of their own kind, which the worker threads aren't.
     let moved = std::thread::spawn(move || in_shell_thread(|| recycle(&place)));
     let (result, seen) = moved.join().map_err(|_| Problem::Refused)?;
-    // What counts is whether it is gone, not what Windows says about it.
-    if path.symlink_metadata().is_err() {
-        return Ok(seen.place);
+    // What counts is whether it is gone, not what Windows says about it. If it is in the bin, a new one took its place.
+    let in_bin = seen.place.filter(|thing| thing.symlink_metadata().is_ok());
+    if in_bin.is_some() || path.symlink_metadata().is_err() {
+        return Ok(in_bin);
     }
     Err(match result {
         _ if seen.wont_fit => Problem::TooBig,

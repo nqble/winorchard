@@ -36,7 +36,13 @@ pub fn undo(journal: &mut Journal) -> Vec<Leftover> {
 
 /// Takes back a step that failed on the way.
 pub fn undo_last(journal: &mut Journal) {
-    if journal.steps.last().is_some_and(|step| put_back(step).is_ok()) {
+    // A folder goes as a whole or not at all, so one that is there never went. Looking in the bin could find an older one.
+    let never_went = |step: &Step| {
+        let place = Path::new(&step.item.place);
+        matches!(step.saved, Saved::Files(_)) && place.symlink_metadata().is_ok()
+    };
+    let last = journal.steps.last();
+    if last.is_some_and(|step| never_went(step) || put_back(step).is_ok()) {
         journal.steps.pop();
     }
 }
@@ -227,6 +233,23 @@ mod tests {
         assert_eq!(journal.items()[0].problem, Some(Problem::NotInBin));
         fs::create_dir(&folder).unwrap();
         assert_eq!(undo(&mut journal), [], "a new folder isn't the old one");
+    }
+
+    /// Windows couldn't move the folder, and the bin still has an older one from the same place.
+    #[test]
+    fn a_folder_that_didnt_go_isnt_shown_as_removed() {
+        let pc = Pc::new();
+        let (folder, older) = (data_folder(&pc), pc.folder("older one in the bin"));
+        let mut journal = journal(&pc);
+        journal.steps.push(Step {
+            item: item(Kind::Folder, folder.to_str().unwrap()),
+            // As if found there: a test may not put anything in the real bin.
+            saved: Saved::Files(Some(older.clone())),
+            done: false,
+        });
+        undo_last(&mut journal);
+        assert!(journal.steps.is_empty());
+        assert!(folder.join("settings.json").is_file() && older.is_dir());
     }
 
     /// The journal as written before the step, with the step not begun, half done and done.
