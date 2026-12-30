@@ -151,7 +151,10 @@ fn without_repeats(found: Vec<Leftover>) -> Vec<Leftover> {
                 && other.kind == Kind::Folder
                 && is_in(Path::new(&one.place), Path::new(&other.place))
         };
-        if kept.iter().any(|known| is_folder_in(&leftover, known)) {
+        if let Some(around) = kept.iter_mut().find(|known| is_folder_in(&leftover, known)) {
+            if leftover.reason == Reason::InstalledHere {
+                around.reason = Reason::InstalledHere;
+            }
             continue;
         }
         let holds_install_folder =
@@ -313,6 +316,20 @@ mod tests {
         with_file(&around.join("app"));
         with_file(&around);
         let gone = [app("Example Player", &around.join("app"))];
+        let found = find(&gone, &[], &places(&pc), &pc.guard(Vec::new()));
+        assert_eq!(reasons(&found), [(around.as_path(), Reason::InstalledHere)]);
+    }
+
+    /// The app's data folder is found before the folder its part was installed in.
+    #[test]
+    fn a_folder_around_the_install_folder_of_a_part_counts_as_one_too() {
+        let pc = Pc::new();
+        let around = pc.root.join(r"Data\Example Player");
+        with_file(&around.join("codecs"));
+        let gone = [
+            app("Example Player", Path::new("")),
+            app("Example Codecs", &around.join("codecs")),
+        ];
         let found = find(&gone, &[], &places(&pc), &pc.guard(Vec::new()));
         assert_eq!(reasons(&found), [(around.as_path(), Reason::InstalledHere)]);
     }
