@@ -173,10 +173,11 @@ impl IFileOperationProgressSink_Impl for Watcher_Impl {
         &self,
         _flags: u32,
         _item: Ref<IShellItem>,
-        _result: HRESULT,
+        result: HRESULT,
         in_bin: Ref<IShellItem>,
     ) -> WindowsResult<()> {
-        if let Some(item) = in_bin.as_ref() {
+        // After a failure nothing went, so a place named then isn't one in the bin.
+        if let Some(item) = in_bin.as_ref().filter(|_| result.is_ok()) {
             // SAFETY: Windows hands over a text that ends with a zero; it is copied, then given back.
             unsafe {
                 let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
