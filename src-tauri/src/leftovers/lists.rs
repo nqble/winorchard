@@ -76,8 +76,7 @@ impl Leftovers {
             }
             list.clone()
         })?;
-        let is_ticked = |item: &Leftover| ticked.contains(&item.number) && item.reason != Reason::InstalledHere;
-        let chosen: Vec<Leftover> = list.items.iter().filter(|item| is_ticked(item)).cloned().collect();
+        let chosen = chosen(&list, ticked);
         let (stayed, removed) = match &list.journal {
             Some(name) => {
                 journal::delete_old(&journal_folder(), &self.journals());
@@ -165,6 +164,14 @@ fn change_in<T>(lists: &mut Option<Vec<LeftBehind>>, file: &Path, edit: impl FnO
         save(file, lists);
     }
     result
+}
+
+/// The ticked rows that may be removed, without what came of an earlier try.
+fn chosen(list: &LeftBehind, ticked: &[u32]) -> Vec<Leftover> {
+    let is_ticked = |item: &&Leftover| ticked.contains(&item.number) && item.reason != Reason::InstalledHere;
+    let mut chosen: Vec<Leftover> = list.items.iter().filter(is_ticked).cloned().collect();
+    chosen.iter_mut().for_each(|item| item.problem = None);
+    chosen
 }
 
 /// What stayed, and all that is in the journal now.
@@ -364,6 +371,14 @@ mod tests {
             removed: Vec::new(),
             journal: None,
         }
+    }
+
+    /// The journal keeps a row as it is given: the page would say that Undo couldn't put it back.
+    #[test]
+    fn a_row_tried_again_forgets_why_it_stayed() {
+        let mut item = Leftover::new(Kind::Folder, r"C:\Example".into(), Reason::NamedAfterApp);
+        item.problem = Some(Problem::InUse);
+        assert_eq!(chosen(&list(1, "Example.Player", &[item]), &[0])[0].problem, None);
     }
 
     /// The lists lead to what Undo needs: written over, that is lost.
