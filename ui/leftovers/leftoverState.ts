@@ -34,7 +34,8 @@ export function removedCount(count: number): string {
 export function removedText(removed: Leftover[]): string {
   if (removed.length === 0) return '';
   const count = removedCount(removed.length);
-  return removed.some(isInExplorer) ? t('{0}. Files are in the Recycle Bin.', count) : count;
+  const isInBin = (item: Leftover) => isInExplorer(item) && item.problem !== 'notInBin';
+  return removed.some(isInBin) ? t('{0}. Files are in the Recycle Bin.', count) : count;
 }
 
 /** How many rows a removal or Undo couldn't do. */
