@@ -8,7 +8,7 @@ mod folders;
 mod guard;
 mod journal;
 pub mod lists;
-mod names;
+pub mod names;
 mod pointers;
 mod recycle_bin;
 mod registry;
@@ -182,7 +182,8 @@ fn is_in_use(item: &Leftover) -> bool {
 fn gone_with(package: &Package, before: &[Entry], now: &[Entry]) -> Option<Vec<Entry>> {
     let is_there = |old: &Entry| now.iter().any(|entry| entry.place == old.place && entry.key == old.key);
     let gone: Vec<Entry> = before.iter().filter(|old| !is_there(old)).cloned().collect();
-    let app = entries::of_app(&gone, &package.id, &package.name).or_else(|| only_exact(&gone, &package.name))?;
+    let app =
+        entries::of_app(&gone, &package.id, &package.name).or_else(|| entries::only_exact(&gone, &package.name))?;
     let is_part = |entry: &&Entry| {
         let same = |one: &str, other: &str| !one.is_empty() && names::is_same(one, other);
         let is_app = entry.place == app.place && entry.key == app.key;
@@ -191,15 +192,6 @@ fn gone_with(package: &Package, before: &[Entry], now: &[Entry]) -> Option<Vec<E
     let mut all = vec![app.clone()];
     all.extend(gone.iter().filter(is_part).cloned());
     Some(all)
-}
-
-/// "Orchard" and "Orchard Plugins" went together: both start with the name, one is it.
-fn only_exact<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
-    let mut exact = entries
-        .iter()
-        .filter(|entry| names::is_same(names::app(&entry.name), names::app(name)));
-    let first = exact.next()?;
-    exact.next().is_none().then_some(first)
 }
 
 fn wait_until_calm(gone: &[Entry]) {

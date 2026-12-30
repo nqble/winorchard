@@ -1,6 +1,6 @@
 //! Comparing the names of apps and publishers with the names of folders and registry keys. A match has to be the whole
 //! name: a wrong one would show someone else's files as left behind, a missed one only costs disk space.
-//! Used by `find.rs` and `guard.rs`.
+//! Used by `find.rs`, `guard.rs` and `uninstall/entries.rs`.
 
 /// What an app's name may end with that its folder doesn't have, in brackets.
 const BUILDS: [&str; 7] = ["x64", "x86", "arm64", "64-bit", "64bit", "32-bit", "32bit"];
