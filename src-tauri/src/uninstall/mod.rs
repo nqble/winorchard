@@ -37,6 +37,7 @@ const REAL_EXIT: &str = "function Get-RealExit($exit,$since){\
     $event=Get-WinEvent -FilterHashtable $why -MaxEvents 1 -ErrorAction SilentlyContinue;\
     if($event){$event.Id-10000}else{$exit}};";
 
+/// If winget can't list the apps afterwards, the app counts as listed: then `run_uninstaller` looks again itself.
 const UNINSTALL: &str = "$since=Get-Date;$app=Find-App;$r=$null;$status='NotListed';$code='';$detail='';\
     if($app.Count -gt 1){$status='Several'}\
     elseif($app.Count -eq 1){\
@@ -45,8 +46,9 @@ const UNINSTALL: &str = "$since=Get-Date;$app=Find-App;$r=$null;$status='NotList
             $status=[string]$r.Status;$e=$r.ExtendedErrorCode\
         }catch{$status='Failed';$e=$_.Exception};\
         if($e){$code='0x{0:X8}' -f $e.HResult;$detail=[string]$e.Message}};\
+    try{$listed=(Find-App).Count -gt 0}catch{$listed=$true};\
     [pscustomobject]@{Status=$status;Code=$code;Exit=[uint32](Get-RealExit $r.UninstallerErrorCode $since);Detail=$detail;\
-    Listed=(Find-App).Count -gt 0} | ConvertTo-Json -Compress";
+    Listed=$listed} | ConvertTo-Json -Compress";
 
 const IS_LISTED: &str = "(Find-App).Count -gt 0";
 
@@ -266,6 +268,19 @@ mod tests {
         assert!(matches!(failed.next(), Next::Failed(text) if text.starts_with("The uninstaller was cancelled.")));
         let thrown = pretend("throw 'Something odd'", &app("Orchard.Other"));
         assert!(matches!(thrown.next(), Next::Failed(text) if text.starts_with("Something odd")));
+    }
+
+    /// winget sometimes fails while it is busy: that says nothing about the uninstaller.
+    #[test]
+    fn an_uninstall_counts_also_when_winget_cant_list_the_apps_afterwards() {
+        let busy_afterwards = |status: &str| {
+            let uninstaller = format!(
+                "function script:Get-WinGetPackage{{throw 'busy'}};[pscustomobject]@{{Status='{status}';UninstallerErrorCode=0}}"
+            );
+            pretend(&uninstaller, &app("Orchard.Other")).next()
+        };
+        assert_eq!(busy_afterwards("Ok"), Next::Wait { restart_needed: false });
+        assert!(matches!(busy_afterwards("UninstallError"), Next::Failed(_)));
     }
 
     #[test]
