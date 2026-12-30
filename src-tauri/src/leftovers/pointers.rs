@@ -146,6 +146,23 @@ mod tests {
         assert!(!found.iter().any(|pointer| pointer.place.starts_with(r"\Microsoft\")));
     }
 
+    /// Runs the script's own function on made-up tasks.
+    #[test]
+    fn a_task_that_does_more_than_open_one_program_is_left_out() {
+        let (functions, _) = SCRIPT.split_once("# One kind that can't be read").unwrap();
+        let made_up = r"
+            function New-Task($path, $actions) { [pscustomobject]@{ Path = $path; Definition = @{ Actions = $actions } } }
+            $player, $backup, $message = @{ Type = 0; Path = 'C:\player.exe' }, @{ Type = 0; Path = 'C:\backup.exe' }, @{ Type = 6 }
+            $folder = [pscustomobject]@{}
+            $folder | Add-Member ScriptMethod GetFolders { @() }
+            $folder | Add-Member ScriptMethod GetTasks {
+                New-Task '\One' @($player); New-Task '\Two' @($player, $backup); New-Task '\Both' @($player, $message) }
+            ConvertTo-Json @(Get-Tasks $folder) -Compress";
+        let json = powershell::run(&format!("{functions}{made_up}"), &[]).unwrap();
+        let found: Vec<Pointer> = serde_json::from_str(json.trim()).unwrap();
+        assert_eq!(found, [pointer(Kind::Task, r"\One", r"C:\player.exe")]);
+    }
+
     #[test]
     fn a_startup_entry_stays_behind_once_its_program_is_gone() {
         let folder = tempfile::tempdir().unwrap();
