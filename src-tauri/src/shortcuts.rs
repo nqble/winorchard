@@ -4,15 +4,18 @@
 //! wanted. Those in the folders all accounts share need administrator rights: the queue collects them and asks once
 //! (`elevated::delete_shared_shortcuts`). Microsoft Store apps are always in the Start menu; they have no such file.
 
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
+use windows_sys::Win32::Storage::FileSystem::DELETE;
 
 use crate::debug;
 use crate::in_use::is_in;
+use crate::leftovers::{Problem, recycle_bin};
 use crate::winget::Action;
 
 /// Start menu folders are one or two levels deep; this only guards against a folder that links back to itself.
@@ -67,8 +70,12 @@ impl Before {
         }
     }
 
-    /// Removes the shortcuts that are new since. Returns those that need administrator rights.
+    /// Puts the shortcuts that are new since in the Recycle Bin. Returns those that need administrator rights.
     pub fn remove_new(&self) -> Vec<PathBuf> {
+        self.remove_new_with(put_in_bin)
+    }
+
+    fn remove_new_with(&self, remove: impl Fn(&Path) -> io::Result<()>) -> Vec<PathBuf> {
         let mut need_admin = Vec::new();
         // An update may also move its shortcut to the other desktop.
         if self.action == Action::Update && self.folders.iter().any(|folder| self.one_is_gone(folder)) {
@@ -83,7 +90,7 @@ impl Before {
                 if self.known.iter().chain(&self.unread).any(|old| is_in(&file, old)) {
                     continue;
                 }
-                match fs::remove_file(&file) {
+                match remove(&file) {
                     Ok(()) => {
                         debug::log(&format!("Removed the new shortcut {}", file.display()));
                         remove_empty_folder(&file, &folder.root);
@@ -102,6 +109,18 @@ impl Before {
         self.known
             .iter()
             .any(|file| is_in(file, &folder.root) && !file.exists())
+    }
+}
+
+/// One the person made meanwhile looks just like the app's: from the bin it can come back.
+fn put_in_bin(file: &Path) -> io::Result<()> {
+    // Only asks for the right to delete it: the bin doesn't say whether that is what was missing.
+    fs::OpenOptions::new().access_mode(DELETE).open(file)?;
+    match recycle_bin::put_in(file) {
+        Ok(_) => Ok(()),
+        // The bin is turned off, or its drive has none: Windows itself deletes for good there.
+        Err(Problem::TooBig) => fs::remove_file(file),
+        Err(problem) => Err(io::Error::other(format!("{problem:?}"))),
     }
 }
 
@@ -180,6 +199,11 @@ fn remove_empty_folder(file: &Path, root: &Path) {
 mod tests {
     use super::*;
 
+    /// Without the real Recycle Bin.
+    fn remove_new(before: &Before) -> Vec<PathBuf> {
+        before.remove_new_with(|file| fs::remove_file(file))
+    }
+
     fn touch(path: PathBuf) -> PathBuf {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "").unwrap();
@@ -201,7 +225,7 @@ mod tests {
         let other = touch(desktop.path().join("Other.lnk"));
         let before = look_before(Action::Update, desktop.path(), false);
         let back = touch(desktop.path().join("App.lnk"));
-        assert!(before.remove_new().is_empty());
+        assert!(remove_new(&before).is_empty());
         assert!(!back.exists() && other.exists());
     }
 
@@ -212,7 +236,7 @@ mod tests {
         let before = look_before(Action::Update, desktop.path(), false);
         fs::remove_file(old).unwrap();
         let new = touch(desktop.path().join("App 5.3.lnk"));
-        before.remove_new();
+        remove_new(&before);
         assert!(new.exists());
     }
 
@@ -235,9 +259,25 @@ mod tests {
         let new = touch(desktop.path().join("New.LNK"));
         let document = touch(desktop.path().join("Notes.txt"));
         let in_a_folder = touch(desktop.path().join("My folder").join("Mine.lnk"));
-        assert!(before.remove_new().is_empty());
+        assert!(remove_new(&before).is_empty());
         assert!(!new.exists());
         assert!(old.exists() && document.exists() && in_a_folder.exists());
+    }
+
+    /// Uses the real Recycle Bin, and takes the shortcut out again. The person may have made it during the install.
+    #[test]
+    fn a_new_shortcut_goes_to_the_bin_and_can_come_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let desktop = fs::canonicalize(folder.path()).unwrap();
+        let desktop = PathBuf::from(desktop.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let before = look(&desktop, false);
+        let new = touch(desktop.join("New.lnk"));
+        fs::write(&new, "made meanwhile").unwrap();
+        assert!(before.remove_new().is_empty());
+        assert!(!new.exists());
+        let in_bin = recycle_bin::find(&new).expect("it is in the bin");
+        recycle_bin::take_out(&in_bin, &new).unwrap();
+        assert_eq!(fs::read_to_string(&new).unwrap(), "made meanwhile");
     }
 
     #[test]
@@ -252,7 +292,7 @@ mod tests {
         let renamed = desktop.path().join("My name.lnk");
         fs::rename(mine, &renamed).unwrap();
         let unwanted = touch(shared.path().join("App.lnk"));
-        assert!(before.remove_new().is_empty());
+        assert!(remove_new(&before).is_empty());
         assert!(renamed.exists());
         assert!(!unwanted.exists(), "nothing was renamed there");
     }
@@ -265,7 +305,7 @@ mod tests {
         for action in [Action::Install, Action::Update] {
             let before = look_before(action, &desktop, false);
             let mine = touch(desktop.join("Mine.lnk"));
-            assert!(before.remove_new().is_empty());
+            assert!(remove_new(&before).is_empty());
             assert!(mine.exists(), "it may have been there all along");
             fs::remove_dir_all(&desktop).unwrap();
         }
@@ -280,7 +320,7 @@ mod tests {
             let before = look_before(action, desktop.path(), false);
             fs::remove_file(&mine).unwrap();
             touch(desktop.path().join("EXAMPLE App.lnk"));
-            assert!(before.remove_new().is_empty());
+            assert!(remove_new(&before).is_empty());
             assert!(mine.exists());
             fs::remove_file(&mine).unwrap();
         }
@@ -295,7 +335,7 @@ mod tests {
         touch(programs.join("Suite").join("New.lnk"));
         touch(programs.join("App").join("App.lnk"));
         touch(programs.join("App").join("Website.url"));
-        assert!(before.remove_new().is_empty());
+        assert!(remove_new(&before).is_empty());
         assert!(!programs.join("App").exists());
         assert!(!programs.join("Suite").join("New.lnk").exists() && old.exists());
     }
@@ -305,7 +345,7 @@ mod tests {
         let start = tempfile::tempdir().unwrap();
         let before = look(start.path(), true);
         let autostart = touch(start.path().join("Programs").join("Startup").join("App.lnk"));
-        before.remove_new();
+        remove_new(&before);
         assert!(autostart.exists());
     }
 }

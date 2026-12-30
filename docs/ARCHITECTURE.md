@@ -85,7 +85,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 ### What runs as administrator
 
 Two PowerShell scripts, both in `elevated.rs`, and only after Windows' own prompt: updating the apps named when the helper
-started, and deleting new shortcuts from the two folders all accounts share. Both take their data as base64, never as
+started, and moving new shortcuts from the two folders all accounts share to the Recycle Bin. Both take their data as base64, never as
 code, and check it again inside the script. They start a PowerShell that only administrators can replace. The helper
 can't be asked for anything but an id from its list, and ends with WinOrchard.
 

@@ -10,7 +10,7 @@ mod journal;
 pub mod lists;
 pub mod names;
 mod pointers;
-mod recycle_bin;
+pub mod recycle_bin;
 mod registry;
 mod remove;
 pub mod samples;

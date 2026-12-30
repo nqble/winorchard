@@ -210,7 +210,7 @@ fn describe(outcome: &Outcome) -> String {
     }
 }
 
-/// Deletes shortcuts from the desktop and Start menu that all accounts share, after one UAC prompt. If the user says No,
+/// Moves shortcuts from the desktop and Start menu that all accounts share to the Recycle Bin, after one UAC prompt. If the user says No,
 /// they stay. Blocks: call it from a worker thread.
 pub fn delete_shared_shortcuts(files: &[PathBuf]) {
     let Ok(process) = run_as_administrator(&delete_script(files)) else {
@@ -228,17 +228,18 @@ pub fn delete_shared_shortcuts(files: &[PathBuf]) {
 }
 
 /// The list goes in as base64, one path per line. The script checks each path itself: only a shortcut inside the
-/// shared desktop or Start menu is deleted, then its folder if that is empty.
+/// shared desktop or Start menu goes to the bin of the account that said yes, then its folder is deleted if it is empty.
 fn delete_script(files: &[PathBuf]) -> String {
     let list: Vec<_> = files.iter().map(|file| file.to_string_lossy()).collect();
     format!(
         "$roots=@('CommonDesktopDirectory','CommonStartMenu' | ForEach-Object {{[Environment]::GetFolderPath($_)+'\\'}});\
+         Add-Type -AssemblyName Microsoft.VisualBasic;\
          $files=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}')) -split \"`n\";\
          foreach($file in $files){{\
           $path=[IO.Path]::GetFullPath($file);\
           $shared=$roots | Where-Object {{$path.StartsWith($_,'OrdinalIgnoreCase')}};\
           if(-not $shared -or [IO.Path]::GetExtension($path) -notin '.lnk','.url'){{continue}};\
-          Remove-Item -LiteralPath $path -Force -EA SilentlyContinue;\
+          try{{[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path,'OnlyErrorDialogs','SendToRecycleBin')}}catch{{}};\
           $folder=Split-Path $path;\
           if((Split-Path $folder -Leaf) -notin 'Programs','Start Menu','Desktop' -and -not (Get-ChildItem -LiteralPath $folder -Force)){{\
            Remove-Item -LiteralPath $folder -EA SilentlyContinue}}\
@@ -361,6 +362,7 @@ mod tests {
     use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
     use super::*;
+    use crate::leftovers::recycle_bin;
 
     fn package(id: &str, source: &str) -> Package {
         Package {
@@ -396,23 +398,26 @@ mod tests {
         assert!(answer.success && answer.restart_needed);
     }
 
+    /// Uses the real Recycle Bin, and takes the shortcut out again.
     #[test]
     fn the_delete_script_refuses_everything_but_shared_shortcuts() {
         let folder = tempfile::tempdir().unwrap();
-        let shared = folder.path().join("Shared").join("Programs");
+        let root = fs::canonicalize(folder.path()).unwrap();
+        let root = PathBuf::from(root.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let shared = root.join("Shared").join("Programs");
         let app = shared.join("App");
         fs::create_dir_all(&app).unwrap();
-        let elsewhere = folder.path().join("Mine.lnk");
+        let elsewhere = root.join("Mine.lnk");
         let (link, document) = (app.join("App's [1].lnk"), shared.join("Notes.txt"));
         for file in [&elsewhere, &link, &document] {
             fs::write(file, "").unwrap();
         }
         let sideways = shared.join(r"..\..\Mine.lnk");
-        let script = delete_script(&[elsewhere.clone(), sideways, document.clone(), link]);
+        let script = delete_script(&[elsewhere.clone(), sideways, document.clone(), link.clone()]);
         assert!(!script.contains("Mine.lnk"), "paths travel as base64");
         // The real script, with this test's folder in place of Windows' shared ones.
         let (_, rest) = script.split_once(';').unwrap();
-        let shared_root = folder.path().join("Shared").display().to_string();
+        let shared_root = root.join("Shared").display().to_string();
         powershell::run(
             &format!("$roots=@([IO.Path]::GetFullPath($env:SHARED)+'\\');{rest}"),
             &[("SHARED", &shared_root)],
@@ -420,6 +425,9 @@ mod tests {
         .unwrap();
         assert!(elsewhere.exists() && document.exists());
         assert!(!app.exists(), "the shortcut and its empty folder are gone");
+        let in_bin = recycle_bin::find(&link).expect("it is in the bin");
+        recycle_bin::take_out(&in_bin, &link).unwrap();
+        assert!(link.is_file());
     }
 
     /// Runs the real script, without administrator rights and with a made-up update in place of winget's.
