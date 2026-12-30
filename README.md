@@ -126,7 +126,7 @@ WinOrchard updates itself in one click. A preview version (0.1.0) doesn't: downl
 - It only runs winget with apps it showed you. What you type is passed on as data, never as a script.
 - After an uninstall it removes only what you tick, and nothing that couldn't be put back. Files go to the Recycle Bin.
 - Its administrator helper only updates the apps you chose, then closes. If you turn shortcuts off, a second prompt only
-  deletes new shortcuts from the folders all accounts share.
+  moves new shortcuts in the folders all accounts share to the Recycle Bin.
 - It never runs Windows Update through Topgrade.
 
 SmartScreen's warning only means the download isn't signed. An **antivirus detection** is different: don't override it;

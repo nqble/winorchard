@@ -59,7 +59,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `leftovers/lists.rs`       | The lists found, kept in `leftovers.json` until the person has dealt with them.                                                     |
 | `leftovers/remove.rs`      | Removes what the person ticked: looks at it again, saves the way back, then removes it.                                             |
 | `leftovers/undo.rs`        | Puts it back from the journal, and never replaces what is there now.                                                                |
-| `leftovers/journal.rs`     | What was removed and how to put it back, written before each step (`removed`, 30 days).                                             |
+| `leftovers/journal.rs`     | What was removed and how to put it back, written before each step (`removed`; 30 days, or until its page is closed).                |
 | `leftovers/recycle_bin.rs` | To the Recycle Bin and back; stops Windows from deleting for good.                                                                  |
 | `leftovers/registry.rs`    | Saves, deletes and restores registry keys and startup entries.                                                                      |
 | `leftovers/tasks.*`        | The same for a scheduled task.                                                                                                      |
@@ -85,7 +85,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 ### What runs as administrator
 
 Two PowerShell scripts, both in `elevated.rs`, and only after Windows' own prompt: updating the apps named when the helper
-started, and deleting new shortcuts from the two folders all accounts share. Both take their data as base64, never as
+started, and moving new shortcuts from the two folders all accounts share to the Recycle Bin. Both take their data as base64, never as
 code, and check it again inside the script. They start a PowerShell that only administrators can replace. The helper
 can't be asked for anything but an id from its list, and ends with WinOrchard.
 

@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::Shell::{
 
 use super::folders::{known_folder, real_folder, synced_folders};
 use super::names;
-use crate::in_use::{folders_named_by, is_in};
+use crate::in_use::{folders_named_by, is_in, with_long_names};
 use crate::uninstall::entries::Entry;
 
 /// Folders and keys that belong to Windows or to many apps at once.
@@ -99,7 +99,7 @@ impl Guard {
         self.entries.iter().any(|entry| {
             let mut places = folders_named_by(&entry.folder, &[&entry.uninstall, &entry.icon]);
             // Also one that is too close to the drive's root to belong to a single app.
-            places.push(PathBuf::from(entry.folder.trim().trim_matches('"')));
+            places.push(with_long_names(PathBuf::from(entry.folder.trim().trim_matches('"'))));
             places.retain(|place| place.is_absolute());
             let is_inside = |place: &PathBuf| is_in(place, folder) || (is_in(folder, place) && !self.is_shared(place));
             places.iter().any(is_inside)

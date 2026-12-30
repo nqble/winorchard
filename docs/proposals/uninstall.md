@@ -143,7 +143,8 @@ Uninstalling is a third `Action` in the queue, so it never runs beside an instal
    accounts**, whose small progress window lets Windows ask for administrator rights.
 3. Wait until an uninstall entry has disappeared: up to 60 seconds after a silent uninstaller, up to 10 minutes after one
    with a window. This looks once a second, only during the run.
-4. Then ask winget for its list once more. The app is off it: done. Still on it: the message "The app is still
+4. Then ask winget for its list once more. The app is off it: done. Still on it: the entry may have been another app's, so
+   wait on, and ask again when the next one goes, when winget gave no answer and when the time is up. Still on it then: the message "The app is still
    installed…", whatever winget said before.
 5. Look again, and work out what stayed.
 
@@ -255,7 +256,8 @@ Checked in Rust, whatever the evidence says:
    it: a task that couldn't come back stays.
 6. **A journal** for each app, `%LOCALAPPDATA%\WinOrchard\removed\<time>.json`, says what was removed and where it is now. It is written before each step, so a crash
    leaves a true record. **Undo** reads it: folders come back from the Recycle Bin, the rest from the export. It never
-   overwrites something that exists again; it says so instead. Journals older than 30 days are deleted at the next removal.
+   overwrites something that exists again; it says so instead. Journals older than 30 days are deleted at the next
+   removal, except those of pages that are still open.
 7. **The log** gets counts and kinds. Paths contain the account's name, so "Report a problem" must hide them, with a test.
 8. **Sample mode** covers all of this with made-up apps and leftovers, and never touches a file.
 

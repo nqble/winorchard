@@ -5,6 +5,7 @@
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
+use crate::leftovers::names;
 use crate::per_user;
 
 /// Which of Windows' three lists an entry is in.
@@ -132,8 +133,8 @@ fn packed(product: &str) -> Option<String> {
     Some(packed)
 }
 
-/// The entry of an app winget lists. An app outside the catalog has its place and key in the id. For the others only the
-/// name is left: `None` unless exactly one entry fits.
+/// The entry of an app winget lists. An app outside the catalog has its place and key in the id, a Store app has no
+/// entry. For the others only the name is left: `None` unless exactly one entry fits, or one of several fits exactly.
 pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entry> {
     if id.to_ascii_uppercase().starts_with(r"ARP\") {
         return entries.iter().find(|entry| {
@@ -141,9 +142,26 @@ pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entr
             known.eq_ignore_ascii_case(id)
         });
     }
-    let mut fitting = entries.iter().filter(|entry| per_user::is_same_app(&entry.name, name));
-    let first = fitting.next()?;
-    fitting.next().is_none().then_some(first)
+    // Windows doesn't list Store apps here: whatever has the name is another app.
+    if id.to_ascii_uppercase().starts_with(r"MSIX\") {
+        return None;
+    }
+    let fitting = entries.iter().filter(|entry| per_user::is_same_app(&entry.name, name));
+    let fitting: Vec<&Entry> = fitting.collect();
+    match fitting[..] {
+        [] => None,
+        [only] => Some(only),
+        _ => only_exact(fitting, name),
+    }
+}
+
+/// Both "Orchard" and "Orchard Plugins" start with "Orchard", one is it.
+pub fn only_exact<'a>(entries: impl IntoIterator<Item = &'a Entry>, name: &str) -> Option<&'a Entry> {
+    let mut exact = entries
+        .into_iter()
+        .filter(|entry| names::is_same(names::app(&entry.name), names::app(name)));
+    let first = exact.next()?;
+    exact.next().is_none().then_some(first)
 }
 
 #[cfg(test)]
@@ -209,6 +227,27 @@ pub mod tests {
         assert_eq!(found("Orchard Player"), Some("a"));
         assert_eq!(found("Orchard Tools"), None, "two fit");
         assert_eq!(found("Nothing"), None);
+    }
+
+    #[test]
+    fn a_name_others_start_with_still_finds_its_own_entry() {
+        let entries = [
+            entry(Place::User, "a", "Orchard 5.2"),
+            entry(Place::User, "b", "Orchard Plugins"),
+        ];
+        assert_eq!(of_app(&entries, "Some.Id", "Orchard"), Some(&entries[0]));
+        let twice = [entries[0].clone(), entry(Place::Machine64, "c", "Orchard")];
+        assert_eq!(of_app(&twice, "Some.Id", "Orchard"), None, "either may be it");
+        let only_others =
+            ["Orchard 5.2 Docs", "Orchard 5.2 Tools", "Orchard 4.0"].map(|name| entry(Place::User, name, name));
+        assert_eq!(of_app(&only_others, "Some.Id", "Orchard 5.2"), None, "4.0 isn't it");
+    }
+
+    #[test]
+    fn a_store_app_has_no_entry_even_when_another_starts_with_its_name() {
+        let entries = [entry(Place::User, "a", "Orchard Add-in")];
+        let id = r"MSIX\Orchard_1.0_x64__8wekyb3d8bbwe";
+        assert_eq!(of_app(&entries, id, "Orchard"), None);
     }
 
     /// On a key of its own under `HKCU\Software`, deleted afterwards.

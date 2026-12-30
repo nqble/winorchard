@@ -36,6 +36,8 @@ function Get-Tasks($folder) {
     $withHidden = 1
     $startsProgram = 0
     foreach ($task in $folder.GetTasks($withHidden)) {
+        # One that does more than open a program still does the rest when that program is gone.
+        if (@($task.Definition.Actions).Count -ne 1) { continue }
         foreach ($action in $task.Definition.Actions) {
             if ($action.Type -eq $startsProgram) { New-Pointer 'task' $task.Path $action.Path }
         }

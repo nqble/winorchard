@@ -7,6 +7,7 @@ pub mod entries;
 mod outcome;
 pub mod store;
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -37,6 +38,7 @@ const REAL_EXIT: &str = "function Get-RealExit($exit,$since){\
     $event=Get-WinEvent -FilterHashtable $why -MaxEvents 1 -ErrorAction SilentlyContinue;\
     if($event){$event.Id-10000}else{$exit}};";
 
+/// If winget can't list the apps afterwards, the app counts as listed: then `run_uninstaller` looks again itself.
 const UNINSTALL: &str = "$since=Get-Date;$app=Find-App;$r=$null;$status='NotListed';$code='';$detail='';\
     if($app.Count -gt 1){$status='Several'}\
     elseif($app.Count -eq 1){\
@@ -45,8 +47,9 @@ const UNINSTALL: &str = "$since=Get-Date;$app=Find-App;$r=$null;$status='NotList
             $status=[string]$r.Status;$e=$r.ExtendedErrorCode\
         }catch{$status='Failed';$e=$_.Exception};\
         if($e){$code='0x{0:X8}' -f $e.HResult;$detail=[string]$e.Message}};\
+    try{$listed=(Find-App).Count -gt 0}catch{$listed=$true};\
     [pscustomobject]@{Status=$status;Code=$code;Exit=[uint32](Get-RealExit $r.UninstallerErrorCode $since);Detail=$detail;\
-    Listed=(Find-App).Count -gt 0} | ConvertTo-Json -Compress";
+    Listed=$listed} | ConvertTo-Json -Compress";
 
 const IS_LISTED: &str = "(Find-App).Count -gt 0";
 
@@ -152,8 +155,9 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
     if entry.is_none() && store::is_removed(&package.id, &store_packages) {
         return Ok(done(restart_needed));
     }
-    let is_gone = || is_missing_one(before, &entries::all());
-    if wait_until(is_gone, longest_wait(&package.id, entry), LOOK_EVERY) && !is_listed(package)? {
+    let missing = || count_missing(before, &entries::all());
+    let longest = longest_wait(&package.id, entry);
+    if wait_until_gone(missing, || is_listed(package), longest, LOOK_EVERY)? {
         return Ok(done(restart_needed));
     }
     Err(STILL_THERE.into())
@@ -175,9 +179,30 @@ fn longest_wait(id: &str, entry: Option<&Entry>) -> Duration {
     }
 }
 
-fn is_missing_one(before: &[Entry], now: &[Entry]) -> bool {
+fn count_missing(before: &[Entry], now: &[Entry]) -> usize {
     let is_there = |old: &Entry| now.iter().any(|entry| entry.place == old.place && entry.key == old.key);
-    before.iter().any(|old| !is_there(old))
+    before.iter().filter(|old| !is_there(old)).count()
+}
+
+/// Waits for the app to leave winget's list. Asking winget is slow, so only when one more entry is `missing`: the first may
+/// be another app's, or one of several this app has. Again at the next look if winget gave no answer, and once more at the
+/// end, as it can be late.
+fn wait_until_gone(
+    missing: impl Fn() -> usize,
+    is_listed: impl Fn() -> Result<bool, String>,
+    longest: Duration,
+    every: Duration,
+) -> Result<bool, String> {
+    let known = Cell::new(0);
+    let is_gone = || {
+        let now = missing();
+        let answer = if now > known.get() { is_listed() } else { Ok(true) };
+        if answer.is_ok() {
+            known.set(now);
+        }
+        answer == Ok(false)
+    };
+    Ok(wait_until(is_gone, longest, every) || (missing() > 0 && !is_listed()?))
 }
 
 /// Looks at least once. Returns whether it happened in time.
@@ -216,8 +241,6 @@ fn run_script(prelude: &str, script: &str, package: &Package, mode: &str) -> Res
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
     use super::entries::Place;
     use super::entries::tests::entry;
     use super::*;
@@ -266,6 +289,19 @@ mod tests {
         assert!(matches!(failed.next(), Next::Failed(text) if text.starts_with("The uninstaller was cancelled.")));
         let thrown = pretend("throw 'Something odd'", &app("Orchard.Other"));
         assert!(matches!(thrown.next(), Next::Failed(text) if text.starts_with("Something odd")));
+    }
+
+    /// winget sometimes fails while it is busy: that says nothing about the uninstaller.
+    #[test]
+    fn an_uninstall_counts_also_when_winget_cant_list_the_apps_afterwards() {
+        let busy_afterwards = |status: &str| {
+            let uninstaller = format!(
+                "function script:Get-WinGetPackage{{throw 'busy'}};[pscustomobject]@{{Status='{status}';UninstallerErrorCode=0}}"
+            );
+            pretend(&uninstaller, &app("Orchard.Other")).next()
+        };
+        assert_eq!(busy_afterwards("Ok"), Next::Wait { restart_needed: false });
+        assert!(matches!(busy_afterwards("UninstallError"), Next::Failed(_)));
     }
 
     #[test]
@@ -324,11 +360,73 @@ mod tests {
         assert_eq!(longest_wait(r"MSIX\A_1.0", None), Duration::ZERO);
     }
 
+    /// Another app's entry goes at the second look, the app's own at the fourth.
+    #[test]
+    fn another_apps_entry_doesnt_end_the_wait() {
+        let (looks, asked) = (Cell::new(0), Cell::new(0));
+        let missing = || {
+            looks.set(looks.get() + 1);
+            [0, 0, 1, 1, 2][looks.get().min(4)]
+        };
+        let is_listed = || {
+            asked.set(asked.get() + 1);
+            Ok(looks.get() < 4)
+        };
+        let every = Duration::from_millis(1);
+        assert_eq!(
+            wait_until_gone(missing, is_listed, Duration::from_secs(5), every),
+            Ok(true)
+        );
+        assert_eq!(asked.get(), 2, "winget is slow: only when one more is gone");
+    }
+
+    /// winget sometimes fails while it is busy: waiting for the time to be up would hold up the queue.
+    #[test]
+    fn winget_is_asked_again_soon_when_it_gave_no_answer() {
+        let asked = Cell::new(0);
+        let busy_once = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 {
+                Err("busy".into())
+            } else {
+                Ok(false)
+            }
+        };
+        let (longest, start) = (Duration::from_secs(5), Instant::now());
+        assert_eq!(
+            wait_until_gone(|| 1, busy_once, longest, Duration::from_millis(1)),
+            Ok(true)
+        );
+        assert!(start.elapsed() < longest);
+        let always_busy = || Err("busy".to_string());
+        assert_eq!(
+            wait_until_gone(|| 1, always_busy, Duration::ZERO, LOOK_EVERY),
+            Err("busy".into())
+        );
+    }
+
+    #[test]
+    fn winget_is_asked_once_more_when_the_time_is_up() {
+        let asked = Cell::new(0);
+        let late = || {
+            asked.set(asked.get() + 1);
+            Ok(asked.get() < 2)
+        };
+        let no_time = Duration::ZERO;
+        assert_eq!(wait_until_gone(|| 1, late, no_time, LOOK_EVERY), Ok(true));
+        assert_eq!(wait_until_gone(|| 1, || Ok(true), no_time, LOOK_EVERY), Ok(false));
+        assert_eq!(
+            wait_until_gone(|| 0, || Ok(false), no_time, LOOK_EVERY),
+            Ok(false),
+            "nothing went"
+        );
+    }
+
     #[test]
     fn the_wait_ends_when_an_entry_is_gone_or_the_time_is_up() {
         let (a, b) = (entry(Place::User, "a", "A"), entry(Place::Machine64, "a", "A"));
-        assert!(is_missing_one(&[a.clone(), b.clone()], std::slice::from_ref(&b)));
-        assert!(!is_missing_one(std::slice::from_ref(&b), &[a, b.clone()]));
+        assert_eq!(count_missing(&[a.clone(), b.clone()], std::slice::from_ref(&b)), 1);
+        assert_eq!(count_missing(std::slice::from_ref(&b), &[a, b.clone()]), 0);
         let looks = Cell::new(0);
         let third_time = || {
             looks.set(looks.get() + 1);

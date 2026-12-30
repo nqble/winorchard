@@ -1,6 +1,6 @@
 //! Puts back what `remove.rs` removed, from the journal. Never replaces what is there now.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::journal::{Journal, Saved, Step};
 use super::{Leftover, Problem, recycle_bin, registry, tasks};
@@ -36,7 +36,13 @@ pub fn undo(journal: &mut Journal) -> Vec<Leftover> {
 
 /// Takes back a step that failed on the way.
 pub fn undo_last(journal: &mut Journal) {
-    if journal.steps.last().is_some_and(|step| put_back(step).is_ok()) {
+    // A folder goes as a whole or not at all, so one that is there never went. Looking in the bin could find an older one.
+    let never_went = |step: &Step| {
+        let place = Path::new(&step.item.place);
+        matches!(step.saved, Saved::Files(_)) && place.symlink_metadata().is_ok()
+    };
+    let last = journal.steps.last();
+    if last.is_some_and(|step| never_went(step) || put_back(step).is_ok()) {
         journal.steps.pop();
     }
 }
@@ -44,7 +50,7 @@ pub fn undo_last(journal: &mut Journal) {
 fn put_back(step: &Step) -> Result<(), Problem> {
     let place = step.item.place.as_str();
     match &step.saved {
-        Saved::Files(in_bin) => files(Path::new(place), in_bin.as_deref(), step.done),
+        Saved::Files(in_bin) => files(Path::new(place), in_bin.as_deref(), step.done, recycle_bin::find),
         Saved::Key(key) => {
             let path = registry::path(place).ok_or(Problem::Refused)?;
             if step.done && registry::has_key(path) {
@@ -72,9 +78,18 @@ fn put_back(step: &Step) -> Result<(), Problem> {
     }
 }
 
-fn files(place: &Path, in_bin: Option<&Path>, was_done: bool) -> Result<(), Problem> {
-    let noted = in_bin.filter(|thing| thing.symlink_metadata().is_ok());
-    let thing = noted.map(Path::to_path_buf).or_else(|| recycle_bin::find(place));
+/// `find`: looks in the bin for what came from a place.
+fn files(
+    place: &Path,
+    in_bin: Option<&Path>,
+    was_done: bool,
+    find: impl Fn(&Path) -> Option<PathBuf>,
+) -> Result<(), Problem> {
+    let thing = match in_bin {
+        // Once this one is gone, another from the same place would be an older one, not what was removed.
+        Some(noted) => noted.symlink_metadata().is_ok().then(|| noted.to_path_buf()),
+        None => find(place),
+    };
     match thing {
         Some(thing) => recycle_bin::take_out(&thing, place),
         // It never went, or is back already.
@@ -86,7 +101,6 @@ fn files(place: &Path, in_bin: Option<&Path>, was_done: bool) -> Result<(), Prob
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
 
     use super::super::guard::tests::Pc;
     use super::super::registry::tests::TestKey;
@@ -227,6 +241,40 @@ mod tests {
         assert_eq!(journal.items()[0].problem, Some(Problem::NotInBin));
         fs::create_dir(&folder).unwrap();
         assert_eq!(undo(&mut journal), [], "a new folder isn't the old one");
+    }
+
+    /// Windows couldn't move the folder, and the bin still has an older one from the same place.
+    #[test]
+    fn a_folder_that_didnt_go_isnt_shown_as_removed() {
+        let pc = Pc::new();
+        let (folder, older) = (data_folder(&pc), pc.folder("older one in the bin"));
+        let mut journal = journal(&pc);
+        journal.steps.push(Step {
+            item: item(Kind::Folder, folder.to_str().unwrap()),
+            // Stands in for the older one in the bin.
+            saved: Saved::Files(Some(older.clone())),
+            done: false,
+        });
+        undo_last(&mut journal);
+        assert!(journal.steps.is_empty());
+        assert!(folder.join("settings.json").is_file() && older.is_dir());
+    }
+
+    /// Deleted from the bin, while an older one from the same place is still in it.
+    #[test]
+    fn an_older_folder_from_the_bin_doesnt_come_back_instead() {
+        let pc = Pc::new();
+        let (place, older) = (pc.root.join(r"Data\Example Player"), pc.folder("older"));
+        let find_older = |_: &Path| Some(older.clone());
+        let noted = pc.root.join("no longer in the bin");
+        assert_eq!(files(&place, Some(&noted), true, find_older), Err(Problem::NotInBin));
+        assert!(older.is_dir() && !place.exists());
+        assert_eq!(
+            files(&place, None, true, find_older),
+            Ok(()),
+            "where it went wasn't noted"
+        );
+        assert_eq!(files(&place, Some(&noted), false, find_older), Ok(()), "back already");
     }
 
     /// The journal as written before the step, with the step not begun, half done and done.

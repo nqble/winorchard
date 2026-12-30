@@ -53,6 +53,7 @@ test('the result says what went where, and what could not be done', () => {
   assert.equal(removedText([]), '');
   assert.equal(removedText([key]), '1 item removed', 'the registry has no Recycle Bin');
   assert.equal(removedText([key, item({})]), '2 items removed. Files are in the Recycle Bin.');
+  assert.equal(removedText([item({ problem: 'notInBin' })]), '1 item removed', 'the row says it is no longer there');
   const list = { number: 1, app: PLAYER, listedAs: 'Example', items: [item({})], removed: [key] };
   assert.equal(failedText(list), '');
   const stuck = item({ problem: 'inUse' });

@@ -210,7 +210,7 @@ fn describe(outcome: &Outcome) -> String {
     }
 }
 
-/// Deletes shortcuts from the desktop and Start menu that all accounts share, after one UAC prompt. If the user says No,
+/// Moves shortcuts from the desktop and Start menu that all accounts share to the Recycle Bin, after one UAC prompt. If the user says No,
 /// they stay. Blocks: call it from a worker thread.
 pub fn delete_shared_shortcuts(files: &[PathBuf]) {
     let Ok(process) = run_as_administrator(&delete_script(files)) else {
@@ -228,17 +228,18 @@ pub fn delete_shared_shortcuts(files: &[PathBuf]) {
 }
 
 /// The list goes in as base64, one path per line. The script checks each path itself: only a shortcut inside the
-/// shared desktop or Start menu is deleted, then its folder if that is empty.
+/// shared desktop or Start menu goes to the bin of the account that said yes, then its folder is deleted if it is empty.
 fn delete_script(files: &[PathBuf]) -> String {
     let list: Vec<_> = files.iter().map(|file| file.to_string_lossy()).collect();
     format!(
         "$roots=@('CommonDesktopDirectory','CommonStartMenu' | ForEach-Object {{[Environment]::GetFolderPath($_)+'\\'}});\
+         Add-Type -AssemblyName Microsoft.VisualBasic;\
          $files=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}')) -split \"`n\";\
          foreach($file in $files){{\
           $path=[IO.Path]::GetFullPath($file);\
           $shared=$roots | Where-Object {{$path.StartsWith($_,'OrdinalIgnoreCase')}};\
           if(-not $shared -or [IO.Path]::GetExtension($path) -notin '.lnk','.url'){{continue}};\
-          Remove-Item -LiteralPath $path -Force -EA SilentlyContinue;\
+          try{{[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path,'OnlyErrorDialogs','SendToRecycleBin')}}catch{{}};\
           $folder=Split-Path $path;\
           if((Split-Path $folder -Leaf) -notin 'Programs','Start Menu','Desktop' -and -not (Get-ChildItem -LiteralPath $folder -Force)){{\
            Remove-Item -LiteralPath $folder -EA SilentlyContinue}}\
@@ -250,7 +251,7 @@ fn delete_script(files: &[PathBuf]) -> String {
 /// The helper's script. Data (the allow-list, the pipe's name, the bundled modules folder) goes in as base64 and is
 /// decoded inside the script, so nothing in an app's id can change what the script does. It first says whether it has
 /// administrator rights, then answers each id with one line. `Anonymous`: WinOrchard's end of the pipe can't borrow
-/// the helper's rights.
+/// the helper's rights. `$allowed` without `@( )`: in Windows' own PowerShell that would make the whole list one app.
 fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> String {
     let encode = |text: &str| BASE64.encode(text.as_bytes());
     let allowed_json = serde_json::to_string(allowed).unwrap_or_default();
@@ -259,7 +260,7 @@ fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> Str
         "$ErrorActionPreference='Stop';function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
          $modules=D '{modules}';if($modules){{$env:PSModulePath=$modules+';'+$env:PSModulePath}};\
          Import-Module Microsoft.WinGet.Client;\
-         $allowed=@(ConvertFrom-Json (D '{allowed}'));\
+         $allowed=ConvertFrom-Json (D '{allowed}');\
          $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(D '{pipe}'),[IO.Pipes.PipeDirection]::InOut,\
           [IO.Pipes.PipeOptions]::None,[Security.Principal.TokenImpersonationLevel]::Anonymous);\
          $pipe.Connect({CONNECT_TIMEOUT_MS});$utf8=[Text.UTF8Encoding]::new($false);\
@@ -355,8 +356,13 @@ impl Helper {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
     use super::*;
+    use crate::leftovers::recycle_bin;
 
     fn package(id: &str, source: &str) -> Package {
         Package {
@@ -392,23 +398,26 @@ mod tests {
         assert!(answer.success && answer.restart_needed);
     }
 
+    /// Uses the real Recycle Bin, and takes the shortcut out again.
     #[test]
     fn the_delete_script_refuses_everything_but_shared_shortcuts() {
         let folder = tempfile::tempdir().unwrap();
-        let shared = folder.path().join("Shared").join("Programs");
+        let root = fs::canonicalize(folder.path()).unwrap();
+        let root = PathBuf::from(root.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let shared = root.join("Shared").join("Programs");
         let app = shared.join("App");
         fs::create_dir_all(&app).unwrap();
-        let elsewhere = folder.path().join("Mine.lnk");
+        let elsewhere = root.join("Mine.lnk");
         let (link, document) = (app.join("App's [1].lnk"), shared.join("Notes.txt"));
         for file in [&elsewhere, &link, &document] {
             fs::write(file, "").unwrap();
         }
         let sideways = shared.join(r"..\..\Mine.lnk");
-        let script = delete_script(&[elsewhere.clone(), sideways, document.clone(), link]);
+        let script = delete_script(&[elsewhere.clone(), sideways, document.clone(), link.clone()]);
         assert!(!script.contains("Mine.lnk"), "paths travel as base64");
         // The real script, with this test's folder in place of Windows' shared ones.
         let (_, rest) = script.split_once(';').unwrap();
-        let shared_root = folder.path().join("Shared").display().to_string();
+        let shared_root = root.join("Shared").display().to_string();
         powershell::run(
             &format!("$roots=@([IO.Path]::GetFullPath($env:SHARED)+'\\');{rest}"),
             &[("SHARED", &shared_root)],
@@ -416,6 +425,9 @@ mod tests {
         .unwrap();
         assert!(elsewhere.exists() && document.exists());
         assert!(!app.exists(), "the shortcut and its empty folder are gone");
+        let in_bin = recycle_bin::find(&link).expect("it is in the bin");
+        recycle_bin::take_out(&in_bin, &link).unwrap();
+        assert!(link.is_file());
     }
 
     /// Runs the real script, without administrator rights and with a made-up update in place of winget's.
@@ -432,12 +444,7 @@ mod tests {
         let listener = Listener::new(&name).unwrap();
         let script = helper_script(&allowed, &name, None).replace("Import-Module Microsoft.WinGet.Client", update);
         let helper = thread::spawn(move || powershell::run(&script, &[]));
-        let started = Instant::now();
-        while !listener.is_connected().unwrap() && started.elapsed() < READY_TIMEOUT {
-            thread::sleep(POLL_INTERVAL);
-        }
-        let mut line = listener.into_line().unwrap();
-        assert!(["True", "False"].contains(&line.receive().unwrap().as_str()));
+        let mut line = greeted(listener);
         line.send("A.A").unwrap();
         assert_eq!(
             read_answer(&line.receive().unwrap()).message,
@@ -447,6 +454,45 @@ mod tests {
         assert_eq!(read_answer(&line.receive().unwrap()).message, "Not in this batch");
         drop(line);
         helper.join().unwrap().expect("it quits when the pipe closes");
+    }
+
+    /// The other end once the helper has said whether it is an administrator.
+    fn greeted(listener: Listener) -> Line {
+        let started = Instant::now();
+        while !listener.is_connected().unwrap() && started.elapsed() < READY_TIMEOUT {
+            thread::sleep(POLL_INTERVAL);
+        }
+        let mut line = listener.into_line().unwrap();
+        assert!(["True", "False"].contains(&line.receive().unwrap().as_str()));
+        line
+    }
+
+    /// Windows' own PowerShell, used when there is no PowerShell 7, hands on a list from JSON as one thing.
+    #[test]
+    fn each_of_several_apps_is_updated_by_its_own_id_in_both_powershells() {
+        let update = "function Update-WinGetPackage([string]$Id,$MatchOption,$Mode,$Source){\
+            [pscustomobject]@{Status=$Id;RebootRequired=$false;InstallerErrorCode=[uint32]0;ExtendedErrorCode=$null}}";
+        let allowed = ["A.A", "B.B"].map(|id| Allowed { id, source: "winget" });
+        for program in [powershell::executable(), PathBuf::from("powershell.exe")] {
+            let name = unique_name();
+            let listener = Listener::new(&name).unwrap();
+            let script = helper_script(&allowed, &name, None).replace("Import-Module Microsoft.WinGet.Client", update);
+            let mut helper = Command::new(&program)
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .unwrap();
+            let mut line = greeted(listener);
+            for id in ["B.B", "A.A"] {
+                line.send(id).unwrap();
+                let answer: RawResult = serde_json::from_str(&line.receive().unwrap()).unwrap();
+                assert_eq!(answer.status, id, "{}", program.display());
+            }
+            line.send("Not.Allowed").unwrap();
+            assert_eq!(read_answer(&line.receive().unwrap()).message, "Not in this batch");
+            drop(line);
+            assert!(helper.wait().unwrap().success());
+        }
     }
 
     #[test]

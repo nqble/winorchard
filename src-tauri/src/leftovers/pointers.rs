@@ -101,6 +101,17 @@ pub fn still_opens_nothing(leftover: &Leftover) -> bool {
     is_there && program.is_some_and(|program| matches!(program.try_exists(), Ok(false)))
 }
 
+/// Whether one that was found earlier still opens the same program that is gone. `now`: all there are now.
+pub fn is_as_shown(leftover: &Leftover, now: &[Pointer]) -> bool {
+    let is_it =
+        |left: Leftover| left.kind == leftover.kind && left.place == leftover.place && left.program == leftover.program;
+    !is_pointer(leftover) || now.iter().filter_map(Pointer::as_leftover).any(is_it)
+}
+
+pub fn is_pointer(leftover: &Leftover) -> bool {
+    !matches!(leftover.kind, Kind::Folder | Kind::RegistryKey)
+}
+
 fn is_own_file(file: &Path) -> bool {
     !folders::is_link(file) && folders::may_delete(file)
 }
@@ -135,6 +146,23 @@ mod tests {
         assert!(!found.iter().any(|pointer| pointer.place.starts_with(r"\Microsoft\")));
     }
 
+    /// Runs the script's own function on made-up tasks.
+    #[test]
+    fn a_task_that_does_more_than_open_one_program_is_left_out() {
+        let (functions, _) = SCRIPT.split_once("# One kind that can't be read").unwrap();
+        let made_up = r"
+            function New-Task($path, $actions) { [pscustomobject]@{ Path = $path; Definition = @{ Actions = $actions } } }
+            $player, $backup, $message = @{ Type = 0; Path = 'C:\player.exe' }, @{ Type = 0; Path = 'C:\backup.exe' }, @{ Type = 6 }
+            $folder = [pscustomobject]@{}
+            $folder | Add-Member ScriptMethod GetFolders { @() }
+            $folder | Add-Member ScriptMethod GetTasks {
+                New-Task '\One' @($player); New-Task '\Two' @($player, $backup); New-Task '\Both' @($player, $message) }
+            ConvertTo-Json @(Get-Tasks $folder) -Compress";
+        let json = powershell::run(&format!("{functions}{made_up}"), &[]).unwrap();
+        let found: Vec<Pointer> = serde_json::from_str(json.trim()).unwrap();
+        assert_eq!(found, [pointer(Kind::Task, r"\One", r"C:\player.exe")]);
+    }
+
     #[test]
     fn a_startup_entry_stays_behind_once_its_program_is_gone() {
         let folder = tempfile::tempdir().unwrap();
@@ -158,6 +186,20 @@ mod tests {
         );
         assert_eq!(left.program.as_deref(), program.to_str());
         assert!(!still_opens_nothing(&left), "no such entry in the registry");
+    }
+
+    #[test]
+    fn a_startup_entry_that_opens_another_program_by_now_isnt_the_one_shown() {
+        let folder = tempfile::tempdir().unwrap();
+        let (gone, new) = (folder.path().join("old.exe"), folder.path().join("new.exe"));
+        std::fs::write(&new, "").unwrap();
+        let entry = |opens: &Path| pointer(Kind::Startup, "Example", opens.to_str().unwrap());
+        let left = entry(&gone).as_leftover().unwrap();
+        assert!(is_as_shown(&left, &[entry(&new), entry(&gone)]));
+        assert!(!is_as_shown(&left, &[entry(&new)]), "works again");
+        assert!(!is_as_shown(&left, &[]), "gone, or it can't be read");
+        let folder = Leftover::new(Kind::Folder, r"C:\Example".into(), Reason::Empty);
+        assert!(is_as_shown(&folder, &[]), "opens nothing anyway");
     }
 
     #[test]

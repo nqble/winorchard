@@ -3,6 +3,22 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
+## v1.2.1 — safer cleaning up
+
+### 🛠 Improved
+
+- **Unwanted shortcuts go to the Recycle Bin.** They were deleted for good, also one you made yourself during an install.
+- **Undo stays** for as long as an app's page shows it, not only 30 days.
+
+### 🐛 Fixed
+
+- **Your own shortcuts stay.** WinOrchard could delete one you renamed during an install, one an update rewrote, or those on a desktop it couldn't read for a moment.
+- **Undo is more reliable.** It never brings back an older copy of a folder, and the list of leftovers is no longer lost when it can't be read for a moment.
+- **Leftovers are recognized better.** An app's folder with files in it, a startup entry that works again and a task that also does something else are left alone.
+- **One prompt for several apps** also works without PowerShell 7.
+- **Uninstalling reports the right result** more often, and no longer mistakes an app for another with a similar name.
+- **Stop works** while a tool waits for its turn.
+
 ## v1.2.0 — cleaning up after uninstalled apps
 
 ### ✨ New

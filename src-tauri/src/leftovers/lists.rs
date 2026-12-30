@@ -1,13 +1,15 @@
 //! The lists of what uninstalled apps left behind, kept in `leftovers.json` until the person has dealt with them, also over
 //! a restart. The window gets them through `commands/uninstall.rs` and names a row only by its numbers.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::{fs, io};
 
 use super::guard::Guard;
 use super::journal::{self, Journal};
-use super::{Kind, LeftBehind, Leftover, Problem, Reason, Stayed, find, names, other_apps, remove, samples, undo};
+use super::{
+    Kind, LeftBehind, Leftover, Problem, Reason, Stayed, find, names, other_apps, pointers, remove, samples, undo,
+};
 use crate::uninstall::entries::{self, Entry};
 use crate::winget::Package;
 use crate::{app_info, debug, sample};
@@ -76,10 +78,12 @@ impl Leftovers {
             }
             list.clone()
         })?;
-        let is_ticked = |item: &Leftover| ticked.contains(&item.number) && item.reason != Reason::InstalledHere;
-        let chosen: Vec<Leftover> = list.items.iter().filter(|item| is_ticked(item)).cloned().collect();
+        let chosen = chosen(&list, ticked);
         let (stayed, removed) = match &list.journal {
-            Some(name) => remove_for_real(&list, name, chosen),
+            Some(name) => {
+                journal::delete_old(&journal_folder(), &self.journals());
+                remove_for_real(&list, name, chosen)
+            }
             None => remove_samples(&list, chosen),
         };
         self.edit(number, |list| {
@@ -123,6 +127,14 @@ impl Leftovers {
         })
     }
 
+    /// What Undo still needs.
+    fn journals(&self) -> Vec<String> {
+        self.change(|lists| {
+            let names = lists.iter().filter_map(|list| list.journal.clone());
+            names.collect()
+        })
+    }
+
     fn edit<T>(&self, number: u32, edit: impl FnOnce(&mut LeftBehind) -> T) -> Option<T> {
         self.change(|lists| lists.iter_mut().find(|list| list.number == number).map(edit))
     }
@@ -131,19 +143,41 @@ impl Leftovers {
         // Nothing here can be left half-changed by a panic, so a poisoned lock is still good.
         let mut lists: MutexGuard<Option<Vec<LeftBehind>>> =
             self.lists.lock().unwrap_or_else(|error| error.into_inner());
-        let lists = lists.get_or_insert_with(|| load(&default_file()));
-        let before = lists.clone();
-        let result = edit(lists);
-        if *lists != before {
-            save(&default_file(), lists);
-        }
-        result
+        change_in(&mut lists, &default_file(), edit)
     }
+}
+
+/// `lists`: `None` until they have been read from the file.
+fn change_in<T>(lists: &mut Option<Vec<LeftBehind>>, file: &Path, edit: impl FnOnce(&mut Vec<LeftBehind>) -> T) -> T {
+    if lists.is_none() {
+        match load(file) {
+            Ok(found) => *lists = Some(found),
+            Err(error) => {
+                // Not kept and not saved: writing over the file would lose the way to what Undo needs.
+                debug::problem(&format!("Reading what was left behind failed: {error}"));
+                return edit(&mut Vec::new());
+            }
+        }
+    }
+    let lists = lists.get_or_insert_default();
+    let before = lists.clone();
+    let result = edit(lists);
+    if *lists != before {
+        save(file, lists);
+    }
+    result
+}
+
+/// The ticked rows that may be removed, without what came of an earlier try.
+fn chosen(list: &LeftBehind, ticked: &[u32]) -> Vec<Leftover> {
+    let is_ticked = |item: &&Leftover| ticked.contains(&item.number) && item.reason != Reason::InstalledHere;
+    let mut chosen: Vec<Leftover> = list.items.iter().filter(is_ticked).cloned().collect();
+    chosen.iter_mut().for_each(|item| item.problem = None);
+    chosen
 }
 
 /// What stayed, and all that is in the journal now.
 fn remove_for_real(list: &LeftBehind, name: &str, chosen: Vec<Leftover>) -> (Vec<Leftover>, Vec<Leftover>) {
-    journal::delete_old(&journal_folder());
     let stays = |item, problem| Leftover {
         problem: Some(problem),
         ..item
@@ -156,7 +190,14 @@ fn remove_for_real(list: &LeftBehind, name: &str, chosen: Vec<Leftover>) -> (Vec
     let is_back = is_back(list, &entries);
     let guard = Guard::of_this_pc(entries, other_apps(&list.app));
     let ticked = chosen.len();
-    let is_taken = |item: &Leftover| is_back || is_name_taken(&list.listed_as, item, &guard);
+    // Reading them takes a second or more.
+    let now = if chosen.iter().any(pointers::is_pointer) {
+        pointers::read_all()
+    } else {
+        Vec::new()
+    };
+    let is_taken =
+        |item: &Leftover| is_back || is_name_taken(&list.listed_as, item, &guard) || !pointers::is_as_shown(item, &now);
     let (taken, free): (Vec<_>, Vec<_>) = chosen.into_iter().partition(is_taken);
     let mut stayed = remove::remove(free, &mut journal, &guard);
     stayed.extend(taken.into_iter().map(|item| stays(item, Problem::Changed)));
@@ -230,14 +271,17 @@ fn default_file() -> PathBuf {
     app_info::data_dir().join("leftovers.json")
 }
 
-fn load(file: &Path) -> Vec<LeftBehind> {
+/// None when there is no file, or a damaged one. One that can't be read now is an error: later it may be.
+fn load(file: &Path) -> io::Result<Vec<LeftBehind>> {
     // Tests would read and write the lists of the WinOrchard installed on the same PC.
     if cfg!(test) && file == default_file() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let text = fs::read_to_string(file).ok();
-    text.and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    match fs::read(file) {
+        Ok(text) => Ok(serde_json::from_slice(&text).unwrap_or_default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Only lists with something on them: "nothing stayed" is news once, not after a restart.
@@ -259,6 +303,8 @@ fn save(file: &Path, lists: &[LeftBehind]) {
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::fs::OpenOptionsExt;
+
     use super::*;
 
     fn package(id: &str, name: &str) -> Package {
@@ -325,27 +371,61 @@ mod tests {
         assert_eq!((list.items.len(), list.removed.len()), (1, 0));
     }
 
-    #[test]
-    fn only_real_lists_with_something_on_them_are_saved() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("leftovers.json");
-        let sample = package("WinOrchard.Sample.Printer", "Printer");
-        let items = samples::of(&sample).unwrap().items;
-        let list = |number, id: &str, items: &[Leftover]| LeftBehind {
+    fn list(number: u32, id: &str, items: &[Leftover]) -> LeftBehind {
+        LeftBehind {
             number,
             app: package(id, id),
             listed_as: id.into(),
             items: items.to_vec(),
             removed: Vec::new(),
             journal: None,
-        };
+        }
+    }
+
+    /// The journal keeps a row as it is given: the page would say that Undo couldn't put it back.
+    #[test]
+    fn a_row_tried_again_forgets_why_it_stayed() {
+        let mut item = Leftover::new(Kind::Folder, r"C:\Example".into(), Reason::NamedAfterApp);
+        item.problem = Some(Problem::InUse);
+        assert_eq!(chosen(&list(1, "Example.Player", &[item]), &[0])[0].problem, None);
+    }
+
+    /// The lists lead to what Undo needs: written over, that is lost.
+    #[test]
+    fn lists_that_cant_be_read_for_a_moment_are_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("leftovers.json");
+        let items = samples::of(&package("WinOrchard.Sample.Printer", "Printer"))
+            .unwrap()
+            .items;
+        let known = list(1, "Example.Player", &items);
+        save(&file, std::slice::from_ref(&known));
+        let mut lists = None;
+
+        const OTHERS_MAY_DELETE_ONLY: u32 = 4;
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(OTHERS_MAY_DELETE_ONLY)
+            .open(&file)
+            .unwrap();
+        change_in(&mut lists, &file, |lists| lists.push(list(2, "Example.Editor", &items)));
+        drop(held);
+        assert_eq!(change_in(&mut lists, &file, |lists| lists.clone()), [known]);
+    }
+
+    #[test]
+    fn only_real_lists_with_something_on_them_are_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("leftovers.json");
+        let sample = package("WinOrchard.Sample.Printer", "Printer");
+        let items = samples::of(&sample).unwrap().items;
         let real = list(1, "Example.Player", &items);
         save(
             &file,
             &[real.clone(), list(2, "Example.Empty", &[]), list(3, &sample.id, &items)],
         );
-        assert_eq!(load(&file), [real]);
+        assert_eq!(load(&file).unwrap(), [real]);
         fs::write(&file, "half a li").unwrap();
-        assert_eq!(load(&file), []);
+        assert_eq!(load(&file).unwrap(), []);
     }
 }

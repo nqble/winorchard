@@ -41,13 +41,13 @@ impl Places {
 /// `gone`: the app's entry, and those of its parts that went with it. `pointers`: what opened a program before, and is
 /// still there.
 pub fn find(gone: &[Entry], pointers: &[Pointer], places: &Places, guard: &Guard) -> Vec<Leftover> {
-    let mut found = Vec::new();
+    let folders_of = |entry: &Entry| folders_named_by(&entry.folder, &[&entry.uninstall, &entry.icon]);
+    let own_folders: Vec<PathBuf> = gone.iter().flat_map(folders_of).collect();
+    let opened_it = pointers.iter().filter(|pointer| pointer.opens_from(&own_folders));
+    let mut found: Vec<Leftover> = opened_it.filter_map(Pointer::as_leftover).collect();
     for entry in gone {
-        let own_folders = folders_named_by(&entry.folder, &[&entry.uninstall, &entry.icon]);
-        let opened_it = pointers.iter().filter(|pointer| pointer.opens_from(&own_folders));
-        found.extend(opened_it.filter_map(Pointer::as_leftover));
         found.extend(install_folder(entry, guard));
-        found.extend(data_folders(entry, places, guard));
+        found.extend(data_folders(entry, &own_folders, places, guard));
         found.extend(registry_keys(entry, places, guard));
     }
     without_repeats(found)
@@ -74,16 +74,22 @@ fn install_folder(entry: &Entry, guard: &Guard) -> Option<Leftover> {
 }
 
 /// Folders with the app's whole name: inside one with its publisher's name, or alone if the name is long enough not to
-/// be anyone else's by chance.
-fn data_folders(entry: &Entry, places: &Places, guard: &Guard) -> Vec<Leftover> {
+/// be anyone else's by chance. One of the app's own folders, or one around it, counts as the install folder.
+fn data_folders(entry: &Entry, own_folders: &[PathBuf], places: &Places, guard: &Guard) -> Vec<Leftover> {
     let mut found = Vec::new();
     for place in &places.folders {
         for name in names_to_try(entry, guard) {
             let Some(folder) = guard.folder(&place.join(name)) else {
                 continue;
             };
+            let holds_app = own_folders.iter().any(|own| is_in(own, &folder));
+            let reason = if holds_app {
+                Reason::InstalledHere
+            } else {
+                Reason::NamedAfterApp
+            };
             if may_delete(&folder) {
-                found.push(describe(&folder, Reason::NamedAfterApp));
+                found.push(describe(&folder, reason));
             }
         }
     }
@@ -151,7 +157,10 @@ fn without_repeats(found: Vec<Leftover>) -> Vec<Leftover> {
                 && other.kind == Kind::Folder
                 && is_in(Path::new(&one.place), Path::new(&other.place))
         };
-        if kept.iter().any(|known| is_folder_in(&leftover, known)) {
+        if let Some(around) = kept.iter_mut().find(|known| is_folder_in(&leftover, known)) {
+            if leftover.reason == Reason::InstalledHere {
+                around.reason = Reason::InstalledHere;
+            }
             continue;
         }
         let holds_install_folder =
@@ -315,6 +324,36 @@ mod tests {
         let gone = [app("Example Player", &around.join("app"))];
         let found = find(&gone, &[], &places(&pc), &pc.guard(Vec::new()));
         assert_eq!(reasons(&found), [(around.as_path(), Reason::InstalledHere)]);
+    }
+
+    /// Many entries name no folder, only the uninstaller in it.
+    #[test]
+    fn an_install_folder_only_its_uninstaller_names_cant_be_removed_either() {
+        let pc = Pc::new();
+        let folder = pc.root.join(r"Data\Example Player");
+        with_file(&folder);
+        for uninstaller in ["uninstall.exe", r"app\uninstall.exe"] {
+            let mut gone = app("Example Player", Path::new(""));
+            gone.uninstall = format!("\"{}\" /S", folder.join(uninstaller).display());
+            let found = find(&[gone], &[], &places(&pc), &pc.guard(Vec::new()));
+            assert_eq!(reasons(&found), [(folder.as_path(), Reason::InstalledHere)]);
+        }
+    }
+
+    /// The app's data folder is found before the folder its part was installed in.
+    #[test]
+    fn a_folder_around_the_install_folder_of_a_part_counts_as_one_too() {
+        let pc = Pc::new();
+        let around = pc.root.join(r"Data\Example Player");
+        with_file(&around.join("codecs"));
+        let named = app("Example Codecs", &around.join("codecs"));
+        let mut only_by_uninstaller = app("Example Codecs", Path::new(""));
+        only_by_uninstaller.uninstall = around.join(r"codecs\uninstall.exe").to_string_lossy().into_owned();
+        for part in [named, only_by_uninstaller] {
+            let gone = [app("Example Player", Path::new("")), part];
+            let found = find(&gone, &[], &places(&pc), &pc.guard(Vec::new()));
+            assert_eq!(reasons(&found), [(around.as_path(), Reason::InstalledHere)]);
+        }
     }
 
     #[test]

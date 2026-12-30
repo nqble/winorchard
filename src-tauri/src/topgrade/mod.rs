@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 
 use serde::Serialize;
 use specta::Type;
@@ -93,13 +93,21 @@ impl Topgrade {
         &self,
         id: &str,
         write: impl FnMut(Stream, &[u8]),
-        beat: impl FnMut() -> bool,
+        mut beat: impl FnMut() -> bool,
     ) -> Result<End, String> {
         if !self.offered_steps()?.contains(id) {
             return Err(NOT_OFFERED.into());
         }
-        // Looking for tools may still be going on; it guards nothing a panic could break.
-        let _running = self.running.lock().unwrap_or_else(|error| error.into_inner());
+        // Looking for tools may still be going on, and Stop has to work meanwhile.
+        let _running = loop {
+            match self.running.try_lock() {
+                Ok(running) => break running,
+                // It guards nothing a panic could break.
+                Err(TryLockError::Poisoned(error)) => break error.into_inner(),
+                Err(TryLockError::WouldBlock) if beat() => return Ok(End::Stopped),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(process::BEAT),
+            }
+        };
         let mut command = command(&step_args(id, false), true)?;
         process::follow(&mut command, write, beat).map_err(could_not_start)
     }
@@ -226,6 +234,18 @@ mod tests {
         let mut preview = step_args("microsoft_store", true);
         assert_eq!(preview.pop(), Some("--dry-run"));
         assert_eq!(preview, step_args("microsoft_store", false));
+    }
+
+    #[test]
+    fn a_tool_that_waits_for_the_look_to_end_can_be_stopped() {
+        let topgrade: &'static Topgrade = Box::leak(Box::default());
+        topgrade.offered.lock().unwrap().insert("made up".into());
+        // Never let go of, so nothing is ever started here.
+        std::mem::forget(topgrade.running.lock().unwrap());
+        let (tell, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tell.send(topgrade.run_tool("made up", |_, _| {}, || true)));
+        let end = ended.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(end, Ok(Ok(End::Stopped)));
     }
 
     #[test]
