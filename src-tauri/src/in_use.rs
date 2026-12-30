@@ -73,7 +73,25 @@ pub fn folders_named_by(place: &str, files: &[&str]) -> Vec<PathBuf> {
     let folder_of = |text: &&str| program_in(text)?.parent().map(Path::to_path_buf);
     let place = Some(PathBuf::from(place.trim().trim_matches('"')));
     let named = std::iter::once(place).chain(files.iter().map(folder_of));
-    named.flatten().filter(|folder| belongs_to_one_app(folder)).collect()
+    named
+        .flatten()
+        .map(with_long_names)
+        .filter(|folder| belongs_to_one_app(folder))
+        .collect()
+}
+
+/// `C:\PROGRA~1\App` → `C:\Program Files\App`: written the short way, a folder isn't recognized. Its end may be gone.
+pub fn with_long_names(path: PathBuf) -> PathBuf {
+    if !path.to_string_lossy().contains('~') {
+        return path;
+    }
+    let long = path.ancestors().find_map(|folder| {
+        let known = folder.canonicalize().ok()?;
+        let known = PathBuf::from(known.to_str()?.strip_prefix(r"\\?\")?);
+        let rest = path.strip_prefix(folder).ok()?;
+        known.is_absolute().then(|| known.join(rest))
+    });
+    long.unwrap_or(path)
 }
 
 /// The program in a command line like `"C:\App\Uninstall App.exe" /user` or an icon like `C:\App\app.exe,0`.
@@ -215,6 +233,18 @@ mod tests {
             r"C:\Program Files\App One\bin",
         ];
         assert_eq!(folders, expected.map(PathBuf::from));
+    }
+
+    /// Otherwise an app's own folder isn't recognized, and is offered for removal.
+    #[test]
+    fn a_folder_with_a_short_name_is_known_by_its_long_one() {
+        if !Path::new(r"C:\PROGRA~1").is_dir() {
+            return; // Short names can be turned off for a drive.
+        }
+        let files = [r"C:\PROGRA~1\No such app~1\uninstall.exe /S"];
+        let expected = [r"C:\Program Files\No such app~1"].map(PathBuf::from);
+        assert_eq!(folders_named_by("", &files), expected, "the end of it may be gone");
+        assert!(folders_named_by(r"C:\PROGRA~1", &[r"C:\PROGRA~1\uninstall.exe"]).is_empty());
     }
 
     #[test]
