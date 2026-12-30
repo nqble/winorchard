@@ -101,6 +101,17 @@ pub fn still_opens_nothing(leftover: &Leftover) -> bool {
     is_there && program.is_some_and(|program| matches!(program.try_exists(), Ok(false)))
 }
 
+/// Whether one that was found earlier still opens the same program that is gone. `now`: all there are now.
+pub fn is_as_shown(leftover: &Leftover, now: &[Pointer]) -> bool {
+    let is_it =
+        |left: Leftover| left.kind == leftover.kind && left.place == leftover.place && left.program == leftover.program;
+    !is_pointer(leftover) || now.iter().filter_map(Pointer::as_leftover).any(is_it)
+}
+
+pub fn is_pointer(leftover: &Leftover) -> bool {
+    !matches!(leftover.kind, Kind::Folder | Kind::RegistryKey)
+}
+
 fn is_own_file(file: &Path) -> bool {
     !folders::is_link(file) && folders::may_delete(file)
 }
@@ -158,6 +169,20 @@ mod tests {
         );
         assert_eq!(left.program.as_deref(), program.to_str());
         assert!(!still_opens_nothing(&left), "no such entry in the registry");
+    }
+
+    #[test]
+    fn a_startup_entry_that_opens_another_program_by_now_isnt_the_one_shown() {
+        let folder = tempfile::tempdir().unwrap();
+        let (gone, new) = (folder.path().join("old.exe"), folder.path().join("new.exe"));
+        std::fs::write(&new, "").unwrap();
+        let entry = |opens: &Path| pointer(Kind::Startup, "Example", opens.to_str().unwrap());
+        let left = entry(&gone).as_leftover().unwrap();
+        assert!(is_as_shown(&left, &[entry(&new), entry(&gone)]));
+        assert!(!is_as_shown(&left, &[entry(&new)]), "works again");
+        assert!(!is_as_shown(&left, &[]), "gone, or it can't be read");
+        let folder = Leftover::new(Kind::Folder, r"C:\Example".into(), Reason::Empty);
+        assert!(is_as_shown(&folder, &[]), "opens nothing anyway");
     }
 
     #[test]

@@ -7,7 +7,9 @@ use std::{fs, io};
 
 use super::guard::Guard;
 use super::journal::{self, Journal};
-use super::{Kind, LeftBehind, Leftover, Problem, Reason, Stayed, find, names, other_apps, remove, samples, undo};
+use super::{
+    Kind, LeftBehind, Leftover, Problem, Reason, Stayed, find, names, other_apps, pointers, remove, samples, undo,
+};
 use crate::uninstall::entries::{self, Entry};
 use crate::winget::Package;
 use crate::{app_info, debug, sample};
@@ -188,7 +190,14 @@ fn remove_for_real(list: &LeftBehind, name: &str, chosen: Vec<Leftover>) -> (Vec
     let is_back = is_back(list, &entries);
     let guard = Guard::of_this_pc(entries, other_apps(&list.app));
     let ticked = chosen.len();
-    let is_taken = |item: &Leftover| is_back || is_name_taken(&list.listed_as, item, &guard);
+    // Reading them takes a second or more.
+    let now = if chosen.iter().any(pointers::is_pointer) {
+        pointers::read_all()
+    } else {
+        Vec::new()
+    };
+    let is_taken =
+        |item: &Leftover| is_back || is_name_taken(&list.listed_as, item, &guard) || !pointers::is_as_shown(item, &now);
     let (taken, free): (Vec<_>, Vec<_>) = chosen.into_iter().partition(is_taken);
     let mut stayed = remove::remove(free, &mut journal, &guard);
     stayed.extend(taken.into_iter().map(|item| stays(item, Problem::Changed)));
