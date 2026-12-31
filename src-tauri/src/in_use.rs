@@ -100,6 +100,12 @@ pub fn program_in(text: &str) -> Option<PathBuf> {
     Some(PathBuf::from(text.get(..end)?.trim_start_matches(['"', ' '])))
 }
 
+/// Only when Windows' answer is a clear no: a program on a drive that is asleep or locked isn't gone.
+pub fn is_gone(program: &Path) -> bool {
+    let has_drive = || program.ancestors().last().is_some_and(Path::exists);
+    program.is_absolute() && matches!(program.try_exists(), Ok(false)) && has_drive()
+}
+
 fn belongs_to_one_app(folder: &Path) -> bool {
     let parts: Vec<Component> = folder.components().collect();
     let shared = parts.contains(&Component::ParentDir) || is_part_of_windows(folder);

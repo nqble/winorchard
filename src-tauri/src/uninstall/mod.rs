@@ -148,6 +148,7 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
     }
     let restart_needed = match answer.next() {
         Next::Done { restart_needed } => return Ok(done(restart_needed)),
+        Next::Failed(_) if entry.is_some_and(Entry::uninstaller_is_gone) => return Err(answer.uninstaller_is_gone()),
         Next::Failed(message) => return Err(message),
         Next::AskForRights => return Err(answer.failure()),
         Next::Wait { restart_needed } => restart_needed,

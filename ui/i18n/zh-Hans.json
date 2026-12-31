@@ -40,6 +40,7 @@
   "The uninstaller was cancelled.": "卸载程序已被取消。",
   "The uninstaller needs administrator rights.": "卸载程序需要管理员权限。",
   "Windows has no uninstaller for this app.": "Windows 没有此应用的卸载程序。",
+  "Its uninstaller is gone. Install the app again, then uninstall it.": "其卸载程序已不存在。请重新安装此应用，然后再卸载。",
   "More than one version is installed. Uninstall it in Windows Settings.": "已安装多个版本。请在 Windows“设置”中卸载它。",
   "Search installed apps": "搜索已安装的应用",
   "Searching…": "正在搜索…",
