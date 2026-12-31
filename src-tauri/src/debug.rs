@@ -134,7 +134,7 @@ fn without_colors(text: &str) -> String {
 }
 
 /// Date and time (UTC), like "2026-12-22 00:36:55.626Z".
-fn timestamp(time: SystemTime) -> String {
+pub fn timestamp(time: SystemTime) -> String {
     let since_epoch = time.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
     let (year, month, day) = date(since_epoch.as_secs() / SECONDS_PER_DAY);
     let seconds = since_epoch.as_secs() % SECONDS_PER_DAY;

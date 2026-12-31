@@ -2,9 +2,10 @@
 //! side by side). It runs here in Rust, on its own thread, so it carries on whatever the window does. After each change
 //! the window gets the whole queue as a `QueueChanged` event; `commands/queue.rs` holds what the window can ask for.
 //! Order: `order.rs`. Carrying on after WinOrchard was closed halfway: `pending.rs`. Administrator rights: `admin.rs`.
-//! Installing without shortcuts: `shortcuts.rs`.
+//! Installing without shortcuts: `shortcuts.rs`. Failures kept for later: `failures.rs`.
 
 mod admin;
+pub mod failures;
 pub mod order;
 pub mod pending;
 
@@ -226,7 +227,13 @@ impl Queue {
                 continue;
             }
             let outcome = if next.is_tool() {
-                app.state::<Arc<ToolLogs>>().update(app, &next.pkg.id)
+                let logs = app.state::<Arc<ToolLogs>>();
+                let outcome = logs.update(app, &next.pkg.id);
+                let printed = logs.of(&next.pkg.id).map(|log| log.lines).unwrap_or_default();
+                if !pretend {
+                    failures::remember(&failures::default_file(), &next, &outcome, &printed);
+                }
+                outcome
             } else if pretend {
                 std::thread::sleep(sample::RUN_TIME);
                 let outcome = app.state::<Sample>().action(&next.pkg.id, next.action);
@@ -239,6 +246,7 @@ impl Queue {
                 let before = Before::look(app, next.action, next.shortcuts);
                 let before_uninstall = leftovers::Before::look(&next.pkg, next.action);
                 let outcome = run_one(&next, &mut admin);
+                failures::remember(&failures::default_file(), &next, &outcome, &[]);
                 if outcome.success {
                     let stayed = before_uninstall.and_then(|before| before.what_stayed(&next.pkg));
                     note_leftovers(app, &next, stayed);

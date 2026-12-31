@@ -46,7 +46,9 @@ Inspired by [Pearcleaner](https://github.com/alienator88/Pearcleaner), the open-
 ### Updates
 
 See every app with a newer version, then update one, a few (Ctrl or Shift-click) or all of them. Skip a version, or hide
-an app that updates itself. When an update fails, WinOrchard says why in plain words.
+an app that updates itself. When an update fails, WinOrchard says why in plain words. To dig deeper, let an AI app you
+already use read the failure: **Settings > AI apps** connects any that supports MCP. It is off by default and can't change
+anything.
 
 ### Queue
 
@@ -136,6 +138,8 @@ SmartScreen's warning only means the download isn't signed. An **antivirus detec
 
 - No account, no analytics, no telemetry. WinOrchard keeps your list of apps on your PC.
 - WinOrchard itself contacts only **GitHub, for its own updates and release notes**. The automatic check can be turned off.
+- If you let an AI app read WinOrchard, what it reads usually goes to that app's provider. Your account's and PC's names are
+  hidden.
 - winget, Topgrade and Windows' web view make their own connections, such as winget's searches and downloads.
 
 ## Roadmap

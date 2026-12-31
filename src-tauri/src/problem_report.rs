@@ -41,8 +41,13 @@ pub fn write(released: bool, sample: bool) -> String {
         &web_view,
         &debug::recent_problems(PROBLEMS_SHOWN),
     );
+    hide_own_names(&text)
+}
+
+/// Hides this account's and this PC's name.
+pub fn hide_own_names(text: &str) -> String {
     let name = |variable| std::env::var(variable).unwrap_or_default();
-    hide_names(&text, &[(&name("USERNAME"), "<you>"), (&name("COMPUTERNAME"), "<pc>")])
+    hide_names(text, &[(&name("USERNAME"), "<you>"), (&name("COMPUTERNAME"), "<pc>")])
 }
 
 fn layout(

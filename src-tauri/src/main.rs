@@ -13,6 +13,7 @@ mod icon_cache;
 mod icons;
 mod in_use;
 mod leftovers;
+mod mcp;
 mod per_user;
 mod pipe;
 mod powershell;
@@ -28,6 +29,13 @@ mod winget;
 use tauri::Manager;
 
 fn main() {
+    // Started by an AI app: no window, and WinOrchard itself may be open.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == mcp::ARGUMENT)
+    {
+        return mcp::serve();
+    }
     let Some(instance) = single_instance::claim() else {
         return;
     };

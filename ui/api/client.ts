@@ -14,6 +14,8 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
 }
 
 export const api = {
+  aiAccess: () => unwrap(commands.aiAccess()),
+  setAiAccess: (on: boolean) => unwrap(commands.setAiAccess(on)),
   installedIcons: (names: Record<string, string>) => unwrap(commands.installedIcons(names)),
   topgradeAvailable: () => commands.topgradeAvailable(),
   topgradeSteps: () => unwrap(commands.topgradeSteps()),

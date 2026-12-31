@@ -9,6 +9,7 @@ import { useTopgradeAvailable } from '../api/queries';
 import { commands } from '../bindings';
 import { Button } from '../components/Button';
 import { Switch } from '../components/Switch';
+import { AiApps } from './AiApps';
 import { Card, Heading } from './Card';
 import { Developer, turnOffDeveloperOptions } from './Developer';
 import { DEFAULT_PREFERENCES, type Preferences } from './preferences';
@@ -261,6 +262,7 @@ export function Settings({ preferences, onChange, onClose, onShowNotes, appUpdat
           <Card title={TEXT.system} description={topgradeDescription(topgrade.data)}>
             <Switch label={TEXT.system} checked={preferences.showSystemTab} change={() => toggle('showSystemTab')} />
           </Card>
+          <AiApps />
           <Heading>{t('Advanced')}</Heading>
           <Card title={t('Data folder')} description={t('Settings, saved lists and logs.')}>
             <Button label={t('Open data folder')} onClick={openFolder}>
