@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::queue::failures::{self, Failure};
-use crate::winget::cache;
+use crate::winget::{Package, cache};
 use crate::{debug, in_use, problem_report, topgrade};
 
 pub const INSTRUCTIONS: &str = "WinOrchard updates, installs and uninstalls Windows apps with winget. Use this server \
@@ -18,6 +18,9 @@ pub const INSTRUCTIONS: &str = "WinOrchard updates, installs and uninstalls Wind
 
 const TURNED_OFF: &str = "Access for AI apps is turned off in WinOrchard, so nothing was read. The user can turn it on \
     in WinOrchard: Settings > AI apps.";
+
+/// More apps than this come as names only: 307 whole ones were 16,000 tokens, too many for a small local model.
+const MOST_WHOLE_APPS: usize = 50;
 
 pub struct Answer {
     pub text: String,
@@ -41,7 +44,7 @@ pub fn list() -> Value {
             "Failed updates",
             "The newest failed updates, installs and uninstalls in WinOrchard, newest first: when (UTC), which app, \
              its versions and the reason. Only each app's last failure, until it updates.",
-            json!({ "type": "object", "additionalProperties": false }),
+            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
         ),
         tool(
             "explain_failure",
@@ -59,11 +62,16 @@ pub fn list() -> Value {
             "list_apps",
             "Installed apps",
             "Installed apps with their versions, from the list WinOrchard saved. `last_changed` (UTC) is when \
-             it was last written, by a check or by an update of one app. `available` is the newer version. Updates may include some the user skipped or hid.",
+             it was last written, by a check or by an update of one app. `available` is the newer version. Updates may \
+             include some the user skipped or hid. A long list has only names: use `search` for an app's details.",
             json!({
                 "type": "object",
                 "properties": {
-                    "only_updates": { "type": "boolean", "description": "Only apps with an update. Default: true" },
+                    "search": { "type": "string", "description": "Part of an app's name or id" },
+                    "only_updates": {
+                        "type": "boolean",
+                        "description": "Only apps with an update. Default: true, or false with `search`",
+                    },
                 },
                 "additionalProperties": false,
             }),
@@ -140,7 +148,8 @@ fn explain_failure(arguments: &Value) -> Result<Value, String> {
 }
 
 fn list_apps(arguments: &Value) -> Result<Value, String> {
-    let only_updates = arguments["only_updates"].as_bool().unwrap_or(true);
+    let search = arguments["search"].as_str().unwrap_or_default().trim();
+    let only_updates = arguments["only_updates"].as_bool().unwrap_or(search.is_empty());
     let file = if only_updates {
         cache::default_file()
     } else {
@@ -148,7 +157,20 @@ fn list_apps(arguments: &Value) -> Result<Value, String> {
     };
     let last_changed =
         last_change(&file).ok_or("WinOrchard hasn't checked this PC's apps yet. The user can open it.")?;
-    Ok(json!({ "last_changed": last_changed, "apps": cache::load(&file) }))
+    let mut answer = found(cache::load(&file), search);
+    answer["last_changed"] = json!(last_changed);
+    Ok(answer)
+}
+
+fn found(mut apps: Vec<Package>, search: &str) -> Value {
+    let search = search.to_lowercase();
+    apps.retain(|app| app.name.to_lowercase().contains(&search) || app.id.to_lowercase().contains(&search));
+    let total = apps.len();
+    if total > MOST_WHOLE_APPS {
+        let names: Vec<_> = apps.into_iter().map(|app| app.name).collect();
+        return json!({ "total": total, "apps": names });
+    }
+    json!({ "total": total, "apps": apps })
 }
 
 fn last_change(file: &Path) -> Option<String> {
@@ -189,8 +211,31 @@ mod tests {
             let shown = call(tool["name"].as_str().unwrap(), &json!({}), false).unwrap();
             assert_eq!((shown.text.as_str(), shown.is_error), (TURNED_OFF, true));
             assert_eq!(tool["annotations"]["readOnlyHint"], true);
+            assert!(
+                tool["inputSchema"]["properties"].is_object(),
+                "some AI apps refuse a tool without it"
+            );
         }
         assert!(call("update_app", &json!({}), false).is_none());
+    }
+
+    #[test]
+    fn a_long_list_of_apps_has_only_names_and_a_search_finds_the_details() {
+        let app = |number: usize| Package {
+            name: format!("Paint {number}"),
+            id: format!("Orchard.Brush{number}"),
+            version: "1".into(),
+            available: None,
+            source: "winget".into(),
+        };
+        let apps: Vec<_> = (0..=MOST_WHOLE_APPS).map(app).collect();
+        let long = found(apps.clone(), "");
+        assert_eq!((&long["total"], &long["apps"][50]), (&json!(51), &json!("Paint 50")));
+        assert_eq!(found(apps[1..].to_vec(), "")["apps"][0]["version"], "1");
+        for search in ["paint 50", "BRUSH50"] {
+            assert_eq!(found(apps.clone(), search), json!({ "total": 1, "apps": [app(50)] }));
+        }
+        assert_eq!(found(apps, "nothing"), json!({ "total": 0, "apps": [] }));
     }
 
     #[test]
