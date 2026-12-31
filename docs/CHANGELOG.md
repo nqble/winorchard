@@ -16,6 +16,7 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 ### 🐛 Fixed
 
 - **A missing uninstaller is named.** When an app's files were already deleted, WinOrchard only said that the uninstaller reported an error. Now it says what to do.
+- **Apps installed for everyone update again** when their installer is made for one account by default, such as PhotoCraft's. It refused before.
 
 ## v1.2.2 — clearer Simplified Chinese
 

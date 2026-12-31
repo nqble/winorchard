@@ -166,7 +166,7 @@ fn run_uninstaller(package: &Package, entry: Option<&Entry>, before: &[Entry]) -
 
 /// An .msi installed for everyone needs administrator rights, and can only ask for them when it may show its window.
 fn asks_with_a_window(entry: &Entry) -> bool {
-    entry.windows_installer && !entry.own_account
+    entry.is_msi_for_everyone()
 }
 
 fn longest_wait(id: &str, entry: Option<&Entry>) -> Duration {

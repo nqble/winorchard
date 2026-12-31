@@ -73,6 +73,11 @@ impl Entry {
         program_in(&self.uninstall).is_some_and(|program| is_gone(&program))
     }
 
+    /// Only administrators may change it, and a new version's .msi may have to be told that it is for everyone.
+    pub fn is_msi_for_everyone(&self) -> bool {
+        self.windows_installer && !self.own_account
+    }
+
     /// winget put the program there without an installer, and deletes it itself.
     fn is_portable(&self) -> bool {
         self.uninstall.starts_with("winget uninstall ")
