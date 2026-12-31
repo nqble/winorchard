@@ -10,6 +10,7 @@ pub mod pending;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -20,7 +21,7 @@ use crate::leftovers::{self, Stayed, lists::Leftovers};
 use crate::sample::{self, Sample};
 use crate::shortcuts::{Before, Shortcuts};
 use crate::topgrade::{self, logs::ToolLogs};
-use crate::winget::{self, Action, Outcome, Package, cache, errors};
+use crate::winget::{self, Action, Outcome, Package, cache, errors, installer_reason};
 use crate::{debug, elevated, icons, in_use};
 use admin::Admin;
 
@@ -323,15 +324,26 @@ fn note_leftovers(app: &AppHandle, item: &QueueItem, stayed: Option<Stayed>) {
 }
 
 fn run_one(item: &QueueItem, admin: &mut Admin) -> Outcome {
+    let started = Instant::now();
     let normal_way = || winget::run_action(item.action, &item.pkg);
     let mut outcome = admin.update(item).unwrap_or_else(normal_way);
     if outcome.success {
         remember(item);
         icons::forget(&item.pkg.id);
     } else if errors::may_be_in_use(outcome.code.as_deref()) {
-        name_what_uses_it(&item.pkg, &mut outcome);
+        explain_failure(&item.pkg, &mut outcome, started.elapsed());
     }
     outcome
+}
+
+/// The installer's own reason if it left one: open programs are only the likeliest.
+fn explain_failure(pkg: &Package, outcome: &mut Outcome, lasted: Duration) {
+    let Some(reason) = installer_reason::find(lasted) else {
+        name_what_uses_it(pkg, outcome);
+        return;
+    };
+    outcome.message = errors::quote(&outcome.message, &reason);
+    debug::problem(&format!("{}: {}", pkg.id, outcome.message));
 }
 
 fn name_what_uses_it(pkg: &Package, outcome: &mut Outcome) {
