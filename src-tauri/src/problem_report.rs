@@ -44,10 +44,29 @@ pub fn write(released: bool, sample: bool) -> String {
     hide_own_names(&text)
 }
 
-/// Hides this account's and this PC's name.
+/// Hides this account's and this PC's name, and logins in web addresses.
 pub fn hide_own_names(text: &str) -> String {
     let name = |variable| std::env::var(variable).unwrap_or_default();
-    hide_names(text, &[(&name("USERNAME"), "<you>"), (&name("COMPUTERNAME"), "<pc>")])
+    hide_names(
+        &hide_logins(text),
+        &[(&name("USERNAME"), "<you>"), (&name("COMPUTERNAME"), "<pc>")],
+    )
+}
+
+/// `https://name:token@host` → `https://<login>@host`: some tools, such as cargo, print the address they use whole.
+fn hide_logins(text: &str) -> String {
+    let mut parts = text.split("://");
+    let mut hidden = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let ends = |c: char| c.is_whitespace() || "/\\?#\"'`<>".contains(c);
+        let host = &part[..part.find(ends).unwrap_or(part.len())];
+        hidden.push_str("://");
+        match host.rfind('@') {
+            Some(at) => hidden.extend(["<login>", &part[at..]]),
+            None => hidden.push_str(part),
+        }
+    }
+    hidden
 }
 
 fn layout(
@@ -165,6 +184,22 @@ fn replace_word(text: &str, word: &str, instead: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logins_in_addresses_are_hidden() {
+        for (text, shown) in [
+            (
+                "Updating `http://sam:t0k@en@host:9/x.git`",
+                "Updating `http://<login>@host:9/x.git`",
+            ),
+            ("a://token@b c@d ssh://git@e", "a://<login>@b c@d ssh://<login>@e"),
+            ("https://host/@scope/pkg?by=a@b", "https://host/@scope/pkg?by=a@b"),
+            ("mail sam@host, https://", "mail sam@host, https://"),
+        ] {
+            assert_eq!(hide_logins(text), shown);
+        }
+        assert_eq!(hide_own_names("a://b@c"), "a://<login>@c");
+    }
 
     #[test]
     fn a_home_folder_is_hidden_even_with_spaces_in_it() {
