@@ -1,6 +1,6 @@
 [package]
 name = "winorchard"
-version = "1.2.0"
+version = "1.2.1"
 description = "Update, install and manage Windows apps in one place, built on winget."
 authors = ["WinOrchard contributors"]
 edition = "2024"
