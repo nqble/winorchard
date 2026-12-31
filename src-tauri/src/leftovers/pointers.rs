@@ -9,7 +9,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 
 use super::folders::{self, known_folder};
 use super::{Kind, Leftover, Reason};
-use crate::in_use::program_in;
+use crate::in_use::{is_gone, program_in};
 use crate::{debug, powershell};
 
 const SCRIPT: &str = include_str!("pointers.ps1");
@@ -55,9 +55,7 @@ impl Pointer {
             Kind::Task => is_own_file(&task_file(&self.place)?),
             _ => true,
         };
-        // Windows' answer has to be a clear no: a drive that is asleep or locked isn't a program that is gone.
-        let is_gone = matches!(program.try_exists(), Ok(false)) && has_drive(&program);
-        (is_own && is_gone).then(|| Leftover {
+        (is_own && is_gone(&program)).then(|| Leftover {
             program: Some(program.to_string_lossy().into_owned()),
             ..Leftover::new(self.kind, self.full_place(), Reason::OpensNothing)
         })
@@ -114,10 +112,6 @@ pub fn is_pointer(leftover: &Leftover) -> bool {
 
 fn is_own_file(file: &Path) -> bool {
     !folders::is_link(file) && folders::may_delete(file)
-}
-
-fn has_drive(program: &Path) -> bool {
-    program.ancestors().last().is_some_and(Path::exists)
 }
 
 /// Windows keeps each task in a file, with the same rights as the task.

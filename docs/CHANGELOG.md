@@ -3,6 +3,12 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
+## v1.2.3 — clearer uninstall errors
+
+### 🐛 Fixed
+
+- **A missing uninstaller is named.** When an app's files were already deleted, WinOrchard only said that the uninstaller reported an error. Now it says what to do.
+
 ## v1.2.2 — clearer Simplified Chinese
 
 ### 🛠 Improved

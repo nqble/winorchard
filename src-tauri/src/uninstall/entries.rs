@@ -5,6 +5,7 @@
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
+use crate::in_use::{is_gone, program_in};
 use crate::leftovers::names;
 use crate::per_user;
 
@@ -65,6 +66,11 @@ pub struct Entry {
 impl Entry {
     pub fn opens_window(&self) -> bool {
         !self.windows_installer && !self.is_portable() && self.quiet_uninstall.is_empty()
+    }
+
+    /// Somebody deleted the program's files without uninstalling it: Windows lists it, but nothing can uninstall it.
+    pub fn uninstaller_is_gone(&self) -> bool {
+        program_in(&self.uninstall).is_some_and(|program| is_gone(&program))
     }
 
     /// winget put the program there without an installer, and deletes it itself.
@@ -214,6 +220,22 @@ pub mod tests {
         let mut portable = plain;
         portable.uninstall = "winget uninstall --product-code A.A_Microsoft.Winget.Source_8wekyb3d8bbwe".into();
         assert!(!portable.opens_window());
+    }
+
+    #[test]
+    fn an_uninstaller_is_gone_only_when_its_file_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("Uninstall Orchard.exe");
+        std::fs::write(&file, "").unwrap();
+        let mut app = entry(Place::Machine64, "a", "Orchard");
+        app.uninstall = format!("\"{}\" /allusers", file.display());
+        assert!(!app.uninstaller_is_gone());
+        std::fs::remove_file(&file).unwrap();
+        assert!(app.uninstaller_is_gone());
+        for elsewhere in ["MsiExec.exe /X{1234}", "winget uninstall --product-code A", ""] {
+            app.uninstall = elsewhere.into();
+            assert!(!app.uninstaller_is_gone(), "{elsewhere}");
+        }
     }
 
     #[test]

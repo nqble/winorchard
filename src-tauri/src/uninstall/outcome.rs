@@ -64,6 +64,13 @@ impl Answer {
         Next::Failed(errors::with_codes(&text, code, self.exit))
     }
 
+    /// In place of the failure when the uninstaller's file isn't there: winget only passes on Windows' number for it.
+    pub fn uninstaller_is_gone(&self) -> String {
+        let code = self.code.as_deref().filter(|code| !code.is_empty());
+        let text = "Its uninstaller is gone. Install the app again, then uninstall it.";
+        errors::with_codes(text, code, self.exit)
+    }
+
     fn explain(&self, code: Option<&str>, exit: u32) -> String {
         let code = code.unwrap_or_default().to_ascii_uppercase();
         let text = match code.as_str() {

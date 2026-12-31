@@ -40,6 +40,7 @@
   "The uninstaller was cancelled.": "解除安裝程式已取消。",
   "The uninstaller needs administrator rights.": "解除安裝程式需要系統管理員權限。",
   "Windows has no uninstaller for this app.": "Windows 中沒有此應用程式的解除安裝程式。",
+  "Its uninstaller is gone. Install the app again, then uninstall it.": "其解除安裝程式已不存在。請重新安裝此應用程式，然後再解除安裝。",
   "More than one version is installed. Uninstall it in Windows Settings.": "安裝了多個版本，請在 Windows「設定」中解除安裝。",
   "Search installed apps": "搜尋已安裝的應用程式",
   "Searching…": "正在搜尋…",
