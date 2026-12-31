@@ -476,7 +476,8 @@ mod tests {
     /// Windows' own PowerShell, used when there is no PowerShell 7, hands on a list from JSON as one thing.
     #[test]
     fn each_of_several_apps_is_updated_by_its_own_id_in_both_powershells() {
-        let update = "function Update-WinGetPackage([string]$Id,$MatchOption,$Mode,$Source,$InstallerType,$Custom){\
+        let update = "function Get-WinGetPackage($Id,$MatchOption){[pscustomobject]@{AvailableVersions=@('2.0','1.0')}};\
+            function Update-WinGetPackage([string]$Id,$MatchOption,$Mode,$Source,$Version,$InstallerType,$Custom){\
             [pscustomobject]@{Status=\"$Id $Custom\";RebootRequired=$false;InstallerErrorCode=[uint32]0;ExtendedErrorCode=$null}}";
         let allowed = ["A.A", "B.B"].map(|id| Allowed {
             id,
