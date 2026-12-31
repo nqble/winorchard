@@ -14,6 +14,7 @@ pub mod rank;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::uninstall::entries::{self, Entry};
 use crate::{debug, powershell, uninstall};
 
 /// Every script starts like this: stop on the first error, print UTF-8, load winget's module. `powershell.rs`
@@ -34,6 +35,15 @@ const LIST_INSTALLED: &str = "@(Get-WinGetPackage | ForEach-Object {\
 
 /// The most search results winget is asked for.
 const MAX_SEARCH_RESULTS: u32 = 50;
+
+/// Updates `$app` (the options for winget's command). Some .msi installers are for one account unless told otherwise,
+/// and refuse to replace a copy that is for everyone; winget doesn't tell them. Only an .msi knows `ALLUSERS`, so
+/// winget is asked for that type, and says at once when the app has none. Used here and by the helper in `elevated.rs`.
+pub const UPDATE_APP: &str = "function Update-App($app,$forEveryone){\
+    if($forEveryone){foreach($type in 'Wix','Msi'){\
+        $result=Update-WinGetPackage @app -InstallerType $type -Custom 'ALLUSERS=1';\
+        if([string]$result.Status -ne 'NoApplicableInstallers'){return $result}}};\
+    Update-WinGetPackage @app};";
 
 /// An app as the window shows it: installed (with an update) or found in the catalog.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -120,16 +130,26 @@ pub enum Action {
     Uninstall,
 }
 
+/// Whether Windows Installer put the app there for everyone, so that its update has to be for everyone too.
+pub fn is_msi_for_everyone(installed: &[Entry], package: &Package) -> bool {
+    entries::of_app(installed, &package.id, &package.name).is_some_and(Entry::is_msi_for_everyone)
+}
+
 /// Updates, installs or uninstalls one app. Runs with the current user's rights.
 pub fn run_action(action: Action, package: &Package) -> Outcome {
     let (id, source) = (package.id.as_str(), package.source.as_str());
-    let cmdlet = match action {
-        Action::Update => "Update-WinGetPackage",
-        Action::Install => "Install-WinGetPackage",
+    let (cmdlet, command) = match action {
+        Action::Update => ("Update-WinGetPackage", "Update-App $a $env:WINORCHARD_FOR_EVERYONE"),
+        Action::Install => ("Install-WinGetPackage", "Install-WinGetPackage @a"),
         Action::Uninstall => return uninstall::run(package),
     };
-    let script = format!("{PRELUDE}{}", action_script(cmdlet));
-    let env = [("WINORCHARD_ID", id), ("WINORCHARD_SOURCE", source)];
+    let for_everyone = action == Action::Update && is_msi_for_everyone(&entries::all(), package);
+    let script = format!("{PRELUDE}{UPDATE_APP}{}", action_script(command));
+    let env = [
+        ("WINORCHARD_ID", id),
+        ("WINORCHARD_SOURCE", source),
+        ("WINORCHARD_FOR_EVERYONE", if for_everyone { "1" } else { "" }),
+    ];
     let result = debug::timed(
         &format!("{cmdlet} {id}"),
         || powershell::run(&script, &env).and_then(|json| parse_outcome(&json)),
@@ -148,12 +168,12 @@ pub fn run_action(action: Action, package: &Package) -> Outcome {
     })
 }
 
-/// Runs one of winget's commands on the app in the environment variables, and prints a `RawOutcome`.
-fn action_script(cmdlet: &str) -> String {
+/// Runs `command` with `$a`, the options for the app in the environment variables, and prints a `RawOutcome`.
+fn action_script(command: &str) -> String {
     format!(
         "$a=@{{Id=$env:WINORCHARD_ID;MatchOption='Equals';Mode='Silent'}};\
          if($env:WINORCHARD_SOURCE){{$a.Source=$env:WINORCHARD_SOURCE}};\
-         $r={cmdlet} @a;\
+         $r={command};\
          $c=if($r.ExtendedErrorCode){{'0x{{0:X8}}' -f $r.ExtendedErrorCode.HResult}}else{{''}};\
          [pscustomobject]@{{Status=[string]$r.Status;Reboot=[bool]$r.RebootRequired;Code=$c;\
          Exit=[uint32]$r.InstallerErrorCode;Detail=[string]$r.ExtendedErrorCode.Message}} | ConvertTo-Json -Compress"
@@ -316,11 +336,58 @@ mod tests {
             [pscustomobject]@{Status='InstallError';RebootRequired=$false;InstallerErrorCode=[uint32]1603;\
             ExtendedErrorCode=[Runtime.InteropServices.COMException]::new('',0x8A150049)}};";
         let env = [("WINORCHARD_ID", "A.A"), ("WINORCHARD_SOURCE", "winget")];
-        let json = powershell::run(&format!("{update}{}", action_script("Test-Update")), &env).unwrap();
+        let json = powershell::run(&format!("{update}{}", action_script("Test-Update @a")), &env).unwrap();
         assert_eq!(
             parse_outcome(&json).unwrap().message,
             "The installer reported an error. (0x8A150049, exit code 1603)"
         );
+    }
+
+    /// Runs the real script on a made-up app with an installer of type `has`; returns each try's type and extra option.
+    #[cfg(windows)]
+    fn tries(has: &str, for_everyone: &str) -> String {
+        let update = "$script:tries=@();\
+            function Update-WinGetPackage($Id,$MatchOption,$Mode,$Source,$InstallerType,$Custom){\
+                $script:tries+=\"$InstallerType $Custom\".Trim();\
+                $fits=-not $InstallerType -or $InstallerType -eq $env:HAS;\
+                [pscustomobject]@{Status=if($fits){'Ok'}else{'NoApplicableInstallers'}}};";
+        let run =
+            "$r=Update-App @{Id='A.A'} $env:WINORCHARD_FOR_EVERYONE;\"$($r.Status): $($script:tries -join ', ')\"";
+        let env = [("HAS", has), ("WINORCHARD_FOR_EVERYONE", for_everyone)];
+        let printed = powershell::run(&format!("{update}{UPDATE_APP}{run}"), &env).unwrap();
+        printed.trim().to_string()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_an_msi_is_told_that_it_is_for_everyone() {
+        assert_eq!(tries("Wix", "1"), "Ok: Wix ALLUSERS=1");
+        assert_eq!(tries("Msi", "1"), "Ok: Wix ALLUSERS=1, Msi ALLUSERS=1");
+        assert_eq!(
+            tries("Exe", "1"),
+            "Ok: Wix ALLUSERS=1, Msi ALLUSERS=1,",
+            "the normal way"
+        );
+        assert_eq!(tries("Wix", ""), "Ok:", "not installed for everyone");
+    }
+
+    #[test]
+    fn an_update_is_for_everyone_only_when_the_installed_msi_is() {
+        use crate::uninstall::entries::{Place, tests::entry};
+        let app = Package {
+            name: "Orchard".into(),
+            id: "Some.Orchard".into(),
+            version: "1".into(),
+            available: Some("2".into()),
+            source: "winget".into(),
+        };
+        let mut installed = entry(Place::Machine64, "{1234}", "Orchard");
+        assert!(!is_msi_for_everyone(&[installed.clone()], &app), "another installer");
+        installed.windows_installer = true;
+        assert!(is_msi_for_everyone(&[installed.clone()], &app));
+        installed.own_account = true;
+        assert!(!is_msi_for_everyone(&[installed], &app), "this account's");
+        assert!(!is_msi_for_everyone(&[], &app));
     }
 
     /// winget's module never sets its own restart flag, so the installer's exit code has to say it.

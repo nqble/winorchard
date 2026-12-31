@@ -25,6 +25,7 @@ use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, 
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 use crate::pipe::{Line, Listener};
+use crate::uninstall::entries;
 use crate::winget::{self, Outcome, Package};
 use crate::{debug, powershell};
 
@@ -76,6 +77,7 @@ impl Drop for ProcessHandle {
 struct Allowed<'a> {
     id: &'a str,
     source: &'a str,
+    for_everyone: bool,
 }
 
 /// What the helper answers for each app.
@@ -102,12 +104,14 @@ pub fn can_cover(package: &Package) -> bool {
 impl Helper {
     /// Shows the UAC prompt and waits until the helper is ready. Blocks: call it from a worker thread.
     pub fn start(packages: &[Package]) -> Start {
+        let installed = entries::all();
         let allowed: Vec<Allowed> = packages
             .iter()
             .filter(|p| can_cover(p))
             .map(|p| Allowed {
                 id: &p.id,
                 source: &p.source,
+                for_everyone: winget::is_msi_for_everyone(&installed, p),
             })
             .collect();
         if allowed.is_empty() {
@@ -259,7 +263,7 @@ fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> Str
     format!(
         "$ErrorActionPreference='Stop';function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
          $modules=D '{modules}';if($modules){{$env:PSModulePath=$modules+';'+$env:PSModulePath}};\
-         Import-Module Microsoft.WinGet.Client;\
+         Import-Module Microsoft.WinGet.Client;{update_app}\
          $allowed=ConvertFrom-Json (D '{allowed}');\
          $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(D '{pipe}'),[IO.Pipes.PipeDirection]::InOut,\
           [IO.Pipes.PipeOptions]::None,[Security.Principal.TokenImpersonationLevel]::Anonymous);\
@@ -271,12 +275,13 @@ fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> Str
           $out=[ordered]@{{Status='Refused';Reboot=$false;Message='Not in this batch';Code='';Exit=0}};\
           $a=$allowed | Where-Object {{$_.Id -ceq $id}} | Select-Object -First 1;\
           if($a){{try{{$h=@{{Id=$a.Id;MatchOption='Equals';Mode='Silent'}};if($a.Source){{$h.Source=$a.Source}};\
-           $r=Update-WinGetPackage @h;$out.Status=[string]$r.Status;$out.Reboot=[bool]$r.RebootRequired;\
+           $r=Update-App $h $a.ForEveryone;$out.Status=[string]$r.Status;$out.Reboot=[bool]$r.RebootRequired;\
            $out.Exit=[uint32]$r.InstallerErrorCode;$out.Message=[string]$r.ExtendedErrorCode.Message;\
            if($r.ExtendedErrorCode){{$out.Code='0x{{0:X8}}' -f $r.ExtendedErrorCode.HResult}}\
           }}catch{{$out.Status='Error';$out.Message=$_.Exception.Message}}}};\
           $answer.WriteLine(($out|ConvertTo-Json -Compress))\
          }}",
+        update_app = winget::UPDATE_APP,
         allowed = encode(&allowed_json),
         pipe = encode(pipe),
         modules = modules,
@@ -439,6 +444,7 @@ mod tests {
         let allowed = [Allowed {
             id: "A.A",
             source: "winget",
+            for_everyone: false,
         }];
         let name = unique_name();
         let listener = Listener::new(&name).unwrap();
@@ -470,9 +476,13 @@ mod tests {
     /// Windows' own PowerShell, used when there is no PowerShell 7, hands on a list from JSON as one thing.
     #[test]
     fn each_of_several_apps_is_updated_by_its_own_id_in_both_powershells() {
-        let update = "function Update-WinGetPackage([string]$Id,$MatchOption,$Mode,$Source){\
-            [pscustomobject]@{Status=$Id;RebootRequired=$false;InstallerErrorCode=[uint32]0;ExtendedErrorCode=$null}}";
-        let allowed = ["A.A", "B.B"].map(|id| Allowed { id, source: "winget" });
+        let update = "function Update-WinGetPackage([string]$Id,$MatchOption,$Mode,$Source,$InstallerType,$Custom){\
+            [pscustomobject]@{Status=\"$Id $Custom\";RebootRequired=$false;InstallerErrorCode=[uint32]0;ExtendedErrorCode=$null}}";
+        let allowed = ["A.A", "B.B"].map(|id| Allowed {
+            id,
+            source: "winget",
+            for_everyone: id == "B.B",
+        });
         for program in [powershell::executable(), PathBuf::from("powershell.exe")] {
             let name = unique_name();
             let listener = Listener::new(&name).unwrap();
@@ -483,10 +493,10 @@ mod tests {
                 .spawn()
                 .unwrap();
             let mut line = greeted(listener);
-            for id in ["B.B", "A.A"] {
+            for (id, ran) in [("B.B", "B.B ALLUSERS=1"), ("A.A", "A.A ")] {
                 line.send(id).unwrap();
                 let answer: RawResult = serde_json::from_str(&line.receive().unwrap()).unwrap();
-                assert_eq!(answer.status, id, "{}", program.display());
+                assert_eq!(answer.status, ran, "{}", program.display());
             }
             line.send("Not.Allowed").unwrap();
             assert_eq!(read_answer(&line.receive().unwrap()).message, "Not in this batch");
@@ -513,6 +523,7 @@ mod tests {
         let allowed = [Allowed {
             id: "A.B",
             source: "winget",
+            for_everyone: false,
         }];
         let script = helper_script(&allowed, r"x';Remove-Item C:\", None);
         assert!(!script.contains("Remove-Item C:"));
@@ -524,6 +535,7 @@ mod tests {
         let allowed = [Allowed {
             id: "A.B",
             source: "winget",
+            for_everyone: false,
         }];
         let modules = Path::new(r"C:\Program Files\WinOrchard\winget");
         let script = helper_script(&allowed, "pipe", Some(modules));
