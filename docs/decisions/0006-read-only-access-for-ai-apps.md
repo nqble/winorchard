@@ -10,8 +10,9 @@ failures, the end of the installer's log, which programs use the app's files, wa
   works at once.
 - **Reading only.** There is no tool that updates, removes or changes anything.
 - **No network.** No port is opened, and nothing runs while no AI app is connected.
-- The account's and PC's names are hidden, as in "Report a problem". What an AI app reads usually goes to its provider;
-  the switch says so.
+- The account's and PC's names are hidden, as in "Report a problem", and so are logins in web addresses, which cargo
+  prints. Other secrets a tool prints aren't recognized. What an AI app reads usually goes to its provider; the switch
+  says so.
 
 **Why:** an installer's reason is often a number or a line deep in a log. This is the fourth step of
 [0005](0005-updates-and-safe-removal.md), failures that offer the fix, for the many causes WinOrchard can't know. An AI app

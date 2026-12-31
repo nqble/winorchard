@@ -138,8 +138,8 @@ SmartScreen's warning only means the download isn't signed. An **antivirus detec
 
 - No account, no analytics, no telemetry. WinOrchard keeps your list of apps on your PC.
 - WinOrchard itself contacts only **GitHub, for its own updates and release notes**. The automatic check can be turned off.
-- If you let an AI app read WinOrchard, what it reads usually goes to that app's provider. Your account's and PC's names are
-  hidden.
+- If you let an AI app read WinOrchard, what it reads usually goes to that app's provider. Your account's and PC's names and
+  logins in web addresses are hidden.
 - winget, Topgrade and Windows' web view make their own connections, such as winget's searches and downloads.
 
 ## Roadmap
