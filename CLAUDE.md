@@ -60,6 +60,8 @@ When two principles conflict, the higher one wins.
 - **Every release has its own release notes**, in the format of `docs/RELEASING.md`. A change users notice adds its line
   to the coming version's entry in `docs/CHANGELOG.md` and its translations in `CHANGELOG.zh-Hans.md` and
   `CHANGELOG.zh-Hant.md`, in the same commit.
+- **New Chinese text** comes from [Index-Translate](https://index-translate.bilibili.com), then its mistakes are
+  corrected by hand. A text a contributor translated stays as they wrote it.
 
 ## 4. Structure
 

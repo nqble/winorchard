@@ -10,9 +10,9 @@ const download = (version) =>
   `**Download:** \`WinOrchard_${version}_x64-setup.exe\` below, for Windows 10 and 11 (64-bit). You don't need the ` +
   `other files: they are for the app's own updates and for developers.`;
 
-const KEPT_SIMPLIFIED = '您的设置和已保存的列表都会保留。';
+const KEPT_SIMPLIFIED = '您的设置和已保存的列表将保留。';
 const downloadSimplified = (version) =>
-  `**下载：** 下方的 \`WinOrchard_${version}_x64-setup.exe\`，适用于 Windows 10 和 11（64 位）。其他文件供应用自动更新和开发者使用，无需下载。`;
+  `**下载：** 下方的 \`WinOrchard_${version}_x64-setup.exe\`，适用于 Windows 10 和 11（64 位）。您不需要其他文件：它们仅用于应用自身的更新以及供开发者使用。`;
 
 const KEPT_TRADITIONAL = '您的設定與已儲存的清單都會保留。';
 const downloadTraditional = (version) =>

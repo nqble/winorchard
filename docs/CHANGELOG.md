@@ -3,6 +3,12 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
+## v1.2.2 — clearer Simplified Chinese
+
+### 🛠 Improved
+
+- **Simplified Chinese is translated anew.** Each thing now has one name everywhere, in the app and in the release notes.
+
 ## v1.2.1 — safer cleaning up
 
 ### 🛠 Improved
