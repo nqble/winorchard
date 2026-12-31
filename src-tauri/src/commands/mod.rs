@@ -1,6 +1,7 @@
 //! Commands the window can call. Their TypeScript side is generated into `ui/bindings.ts` (tauri-specta),
 //! so the window calls `commands.listUpdates()` with real types. Grouped by what they do; register new ones below.
 
+pub mod ai_access; // Settings > AI apps
 pub mod app; // WinOrchard itself: its data folder and its problems
 pub mod background; // running in the notification area, and Quit
 pub mod developer; // Settings > Developer (shown by "Developer mode")
@@ -24,6 +25,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             developer::developer_clear_cache,
             developer::developer_admin_prompt,
             icons::installed_icons,
+            ai_access::ai_access,
+            ai_access::set_ai_access,
             app::open_data_folder,
             app::log_problem,
             app::write_problem_report,

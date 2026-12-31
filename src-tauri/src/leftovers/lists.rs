@@ -292,11 +292,7 @@ fn save(file: &Path, lists: &[LeftBehind]) {
     let worth_keeping =
         |list: &&LeftBehind| (!list.items.is_empty() || list.journal.is_some()) && !sample::is_sample_id(&list.app.id);
     let kept: Vec<&LeftBehind> = lists.iter().filter(worth_keeping).collect();
-    let new = file.with_extension("new");
-    let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
-        .and_then(|_| fs::write(&new, serde_json::to_string(&kept).unwrap_or_default()))
-        .and_then(|_| fs::rename(&new, file));
-    if let Err(error) = written {
+    if let Err(error) = app_info::save_json(file, &kept) {
         debug::problem(&format!("Saving what was left behind failed: {error}"));
     }
 }

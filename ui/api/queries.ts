@@ -15,6 +15,7 @@ const keys = {
   details: (pkg: Package) => ['details', pkg.source, pkg.id] as const,
   installed: ['installed'] as const,
   leftBehind: ['left-behind'] as const,
+  aiAccess: ['ai-access'] as const,
 };
 
 /**
@@ -110,6 +111,19 @@ export function useChangeLeftovers(number: number) {
 
 export function useIsAppOpen(pkg: Package) {
   return useQuery({ queryKey: ['is-app-open', pkg.id], queryFn: () => api.isAppOpen(pkg), gcTime: 0, retry: false });
+}
+
+/** Whether AI apps may read WinOrchard, and the program they start for it. */
+export function useAiAccess() {
+  return useQuery({ queryKey: keys.aiAccess, queryFn: api.aiAccess, staleTime: 0 });
+}
+
+export function useSetAiAccess() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.setAiAccess,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.aiAccess }),
+  });
 }
 
 export function useTopgradeAvailable(active: boolean) {

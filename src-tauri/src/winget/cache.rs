@@ -53,16 +53,10 @@ pub fn remember_uninstalled(updates: &Path, installed: &Path, package: &Package)
     }
 }
 
-/// Written beside the file first and then put in its place: the window may read the list at any moment, and half a list
-/// reads as an empty one.
 pub fn save(file: &Path, packages: &[Package]) {
     static SAVING: Mutex<()> = Mutex::new(());
     let _one_at_a_time = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
-    let new = file.with_extension("new");
-    let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
-        .and_then(|_| fs::write(&new, serde_json::to_string(packages).unwrap_or_default()))
-        .and_then(|_| fs::rename(&new, file));
-    if let Err(error) = written {
+    if let Err(error) = app_info::save_json(file, &packages) {
         debug::problem(&format!("Saving the updates cache failed: {error}"));
     }
 }

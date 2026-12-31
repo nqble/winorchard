@@ -324,5 +324,22 @@
   "Shortcut": "捷徑",
   "Startup entry": "啟動項目",
   "App path": "應用程式路徑",
-  "Scheduled task": "排程工作"
+  "Scheduled task": "排程工作",
+  "AI apps": "AI 應用程式",
+  "Let AI apps read WinOrchard": "讓 AI 應用程式讀取 WinOrchard",
+  "They see failed updates and why, and your installed apps. They can't change anything. Most send what they read to their provider.": "它們會看到失敗的更新及其原因，以及您已安裝的應用程式。它們無法變更任何內容。大多數會將讀取到的內容傳送至其提供者。",
+  "Connect an AI app": "連接 AI 應用程式",
+  "One of these is enough.": "其中一種方式就足夠了。",
+  "Instruction": "指示",
+  "Paste it into the chat of an AI app that can change its own settings.": "將它貼上至能夠自行變更設定的 AI 應用程式對話中。",
+  "Claude Code command": "Claude Code 指令",
+  "Run it in a terminal.": "在終端機中執行它。",
+  "MCP settings": "MCP 設定",
+  "For the settings file of apps such as Claude Desktop and Cursor.": "適用於 Claude Desktop 和 Cursor 等應用程式的設定檔。",
+  "Then ask, for example": "然後詢問，例如",
+  "Why did my last update in WinOrchard fail?": "為什麼我上次在 WinOrchard 的更新失敗了？",
+  "Copy": "複製",
+  "Copied": "已複製",
+  "Copy: {0}": "複製：{0}",
+  "Couldn't copy. Press Ctrl+C.": "無法複製。請按下 Ctrl+C。"
 }

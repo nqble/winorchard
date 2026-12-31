@@ -324,5 +324,22 @@
   "Shortcut": "快捷方式",
   "Startup entry": "启动项",
   "App path": "应用路径",
-  "Scheduled task": "计划任务"
+  "Scheduled task": "计划任务",
+  "AI apps": "AI 应用",
+  "Let AI apps read WinOrchard": "允许 AI 应用读取 WinOrchard",
+  "They see failed updates and why, and your installed apps. They can't change anything. Most send what they read to their provider.": "它们会看到失败的更新及其原因，以及您已安装的应用。它们无法更改任何内容。大多数应用会将读取到的内容发送给其提供商。",
+  "Connect an AI app": "连接 AI 应用",
+  "One of these is enough.": "选择以下任一方式即可。",
+  "Instruction": "指令",
+  "Paste it into the chat of an AI app that can change its own settings.": "将其粘贴到能够更改自身设置的 AI 应用的聊天窗口中。",
+  "Claude Code command": "Claude Code 命令",
+  "Run it in a terminal.": "在终端中运行它。",
+  "MCP settings": "MCP 设置",
+  "For the settings file of apps such as Claude Desktop and Cursor.": "适用于 Claude Desktop 和 Cursor 等应用的设置文件。",
+  "Then ask, for example": "然后提问，例如",
+  "Why did my last update in WinOrchard fail?": "为什么我上次在 WinOrchard 中的更新失败了？",
+  "Copy": "复制",
+  "Copied": "已复制",
+  "Copy: {0}": "复制：{0}",
+  "Couldn't copy. Press Ctrl+C.": "无法复制。请按 Ctrl+C。"
 }

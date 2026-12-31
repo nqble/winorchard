@@ -3,7 +3,11 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
-## v1.2.3 — clearer errors
+## v1.3.0 — ask why an update failed
+
+### ✨ New
+
+- **Ask an AI app why an update failed.** Turn it on under Settings > AI apps and connect Claude, Cursor or another AI app that supports MCP. It can read failed updates, the installer's log and your installed apps, but can't change anything. Off by default.
 
 ### 🛠 Improved
 

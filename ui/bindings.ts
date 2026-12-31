@@ -108,6 +108,22 @@ async installedIcons(names: Partial<{ [key in string]: string }>) : Promise<Resu
     else return { status: "error", error: e  as any };
 }
 },
+async aiAccess() : Promise<Result<AiAccess, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_access") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setAiAccess(on: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_ai_access", { on }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openDataFolder() : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_data_folder") };
@@ -348,6 +364,11 @@ needsAttention: boolean;
  * Progress for the icon's tooltip, such as "Updating 3 of 8…"; empty when idle.
  */
 status: string }
+export type AiAccess = { on: boolean; 
+/**
+ * This program's full path, for the AI app's settings.
+ */
+program: string; argument: string }
 export type Details = { publisher: string | null; website: string | null; releaseNotes: string | null; description: string | null }
 export type ItemState = "waiting" | "running" | "done" | 
 /**

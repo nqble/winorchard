@@ -26,12 +26,17 @@ fn read(script: &str, lasted: Duration) -> Option<String> {
     reason_in(&event)
 }
 
-/// An event reads "Product: Name -- Reason".
+/// An event reads "Product: Name -- Reason". The name stays: while an app downloads, another one's installer may fail.
 fn reason_in(event: &str) -> Option<String> {
-    let (_, reason) = event.split_once(" -- ")?;
+    let (product, reason) = event.split_once(" -- ")?;
+    if reason.trim().is_empty() {
+        return None;
+    }
+    let name = product.split_once(": ").map_or(product, |(_, name)| name);
+    let reason = format!("{name}: {reason}");
     let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
     if reason.chars().count() <= MAX_CHARS {
-        return (!reason.is_empty()).then_some(reason);
+        return Some(reason);
     }
     let start: String = reason.chars().take(MAX_CHARS).collect();
     Some(format!("{start}…"))
@@ -50,7 +55,7 @@ mod tests {
             [pscustomobject]@{Properties=@([pscustomobject]@{Value=\"Product: Orchard -- Choose Everyone`r`nto update it.\"})}};";
         let script = format!("{log}{NEWEST_ERROR}");
         let found = |seconds| read(&script, Duration::from_secs(seconds));
-        assert_eq!(found(5).as_deref(), Some("Choose Everyone to update it."));
+        assert_eq!(found(5).as_deref(), Some("Orchard: Choose Everyone to update it."));
         assert_eq!(found(0), None);
     }
 
