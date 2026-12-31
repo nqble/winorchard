@@ -58,15 +58,28 @@ fn hide_logins(text: &str) -> String {
     let mut parts = text.split("://");
     let mut hidden = parts.next().unwrap_or_default().to_string();
     for part in parts {
-        let ends = |c: char| c.is_whitespace() || "/\\?#\"'`<>".contains(c);
-        let host = &part[..part.find(ends).unwrap_or(part.len())];
         hidden.push_str("://");
-        match host.rfind('@') {
-            Some(at) => hidden.extend(["<login>", &part[at..]]),
+        match login_end(part) {
+            Some(end) => hidden.extend(["<login>", &part[end..]]),
             None => hidden.push_str(part),
         }
     }
     hidden
+}
+
+/// Where the login at the start of `address` ends, if it has one.
+fn login_end(address: &str) -> Option<usize> {
+    let up_to = |text: &str, end: fn(char) -> bool| text.find(end).unwrap_or(text.len());
+    let word = &address[..up_to(address, |c| c.is_whitespace() || "\"`<>".contains(c))];
+    let host = &word[..up_to(word, |c| "/\\?#".contains(c))];
+    // A token with one of those four in it, or an address cut off before its @: what follows the colon is no port.
+    let no_port = |(_, port): (&str, &str)| {
+        port.trim_start_matches(|c: char| c.is_ascii_digit())
+            .contains(char::is_alphanumeric)
+    };
+    let broken = !host.starts_with('[') && host.split_once(':').is_some_and(no_port);
+    host.rfind('@')
+        .or_else(|| broken.then(|| word.rfind('@').unwrap_or(word.len())))
 }
 
 fn layout(
@@ -195,6 +208,23 @@ mod tests {
             ("a://token@b c@d ssh://git@e", "a://<login>@b c@d ssh://<login>@e"),
             ("https://host/@scope/pkg?by=a@b", "https://host/@scope/pkg?by=a@b"),
             ("mail sam@host, https://", "mail sam@host, https://"),
+            // cargo prints the first as it is; the next three are mistyped, the last is cut off.
+            ("http://sam:t0k'en@host/x", "http://<login>@host/x"),
+            ("'http://sam:t0k/en@host/x'", "'http://<login>@host/x'"),
+            (
+                "http://sam:t0k#en@host http://sam:1t?en@host",
+                "http://<login>@host http://<login>@host",
+            ),
+            (r"http://sam:t0k\en@host", "http://<login>@host"),
+            ("no answer from http://sam:t0k…", "no answer from http://<login>"),
+            (
+                "(http://host:8080), http://[::1]:80/@a",
+                "(http://host:8080), http://[::1]:80/@a",
+            ),
+            (
+                "http://host: refused, file://C:/a@b",
+                "http://host: refused, file://C:/a@b",
+            ),
         ] {
             assert_eq!(hide_logins(text), shown);
         }
