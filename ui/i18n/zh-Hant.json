@@ -151,6 +151,7 @@
   "The installer needs administrator rights.": "安裝程式需要系統管理員權限。",
   "The installer couldn't be downloaded.": "無法下載安裝程式。",
   "The installer failed, and this app is in use by {0}. Close {0} and try again.": "安裝失敗，此應用程式正由 {0} 使用。請關閉 {0} 後重試。",
+  "The installer says: “{0}”": "安裝程式顯示：「{0}」",
   "The installer reported an error.": "安裝程式回報錯誤。",
   "winget couldn't read this app's catalog entry.": "winget 無法讀取此應用程式的目錄項目。",
   "winget has no installer for this PC.": "winget 沒有適用於此電腦的安裝程式。",

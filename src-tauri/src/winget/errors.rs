@@ -35,9 +35,19 @@ pub fn may_be_in_use(code: Option<&str>) -> bool {
 /// Names the programs to close, and keeps the codes at the end of `message`. The window translates this sentence
 /// (`ui/i18n/language.ts`), so it has to change there too.
 pub fn blame(message: &str, programs: &[String]) -> String {
-    let codes = message.rfind(" (0x").map_or("", |start| &message[start..]);
+    let codes = codes_of(message);
     let names = programs.join(", ");
     format!("The installer failed, and this app is in use by {names}. Close {names} and try again.{codes}")
+}
+
+/// Quotes the installer's own reason in the place of ours, and keeps the codes. Translated like `blame`.
+pub fn quote(message: &str, reason: &str) -> String {
+    format!("The installer says: “{reason}”{}", codes_of(message))
+}
+
+/// What `with_codes` put at the end.
+fn codes_of(message: &str) -> &str {
+    message.rfind(" (0x").map_or("", |start| &message[start..])
 }
 
 /// A short explanation, with winget's code after it, and the installer's own exit code (`exit`) if it had one.
@@ -145,6 +155,17 @@ mod tests {
         for not_in_use in ["0x8A150056", "0x80073CF3"] {
             assert!(!text(not_in_use).contains("in use"), "{}", text(not_in_use));
         }
+    }
+
+    #[test]
+    fn the_installers_own_reason_stands_in_front_of_the_codes() {
+        assert_eq!(
+            quote(
+                "The installer reported an error. (0x8A150049, exit code 1603)",
+                "Choose Everyone."
+            ),
+            "The installer says: “Choose Everyone.” (0x8A150049, exit code 1603)"
+        );
     }
 
     #[test]

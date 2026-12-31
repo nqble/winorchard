@@ -3,7 +3,11 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
-## v1.2.3 — clearer uninstall errors
+## v1.2.3 — clearer errors
+
+### 🛠 Improved
+
+- **A failed update gives the installer's own reason** when Windows Installer recorded one, instead of only a number.
 
 ### 🐛 Fixed
 

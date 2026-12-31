@@ -1,10 +1,12 @@
 //! Everything WinOrchard asks winget: installed apps with updates, catalog search, update and install.
 //! Talks to winget through the Microsoft.WinGet.Client PowerShell module (structured results, not console text).
-//! Ranking search results is in `rank.rs`; turning winget's error codes into plain words is in `errors.rs`.
+//! Ranking search results is in `rank.rs`; turning winget's error codes into plain words is in `errors.rs`,
+//! with the installer's own words from `installer_reason.rs`.
 
 pub mod cache;
 pub mod details;
 pub mod errors;
+pub mod installer_reason;
 pub mod parts;
 pub mod rank;
 

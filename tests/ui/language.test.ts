@@ -63,3 +63,17 @@ test('the programs to close are named in every language', () => {
   }
   setLanguage('en');
 });
+
+test("the installer's own words are quoted as they are in every language", () => {
+  const message = 'The installer says: “Choose Everyone (or ALLUSERS=1).” (0x8A150049, exit code 1603)';
+  assert.equal(diagnosticText(message), message);
+  for (const locale of ['zh-Hans', 'zh-Hant'] as const) {
+    setLanguage(locale);
+    assert.match(
+      diagnosticText(message),
+      /^[\u3400-\u9fff]+：.Choose Everyone \(or ALLUSERS=1\)\.. \(0x8A150049, exit code 1603\)$/,
+      locale,
+    );
+  }
+  setLanguage('en');
+});
