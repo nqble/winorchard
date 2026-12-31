@@ -67,7 +67,11 @@ pub fn list() -> Value {
             json!({
                 "type": "object",
                 "properties": {
-                    "search": { "type": "string", "description": "Part of an app's name or id" },
+                    "search": {
+                        "type": "string",
+                        "description": "Part of an app's name or id. No match doesn't mean it isn't installed: try \
+                                        one word of its full name",
+                    },
                     "only_updates": {
                         "type": "boolean",
                         "description": "Only apps with an update. Default: true, or false with `search`",
@@ -148,8 +152,7 @@ fn explain_failure(arguments: &Value) -> Result<Value, String> {
 }
 
 fn list_apps(arguments: &Value) -> Result<Value, String> {
-    let search = arguments["search"].as_str().unwrap_or_default().trim();
-    let only_updates = arguments["only_updates"].as_bool().unwrap_or(search.is_empty());
+    let (search, only_updates) = wanted(arguments);
     let file = if only_updates {
         cache::default_file()
     } else {
@@ -160,6 +163,12 @@ fn list_apps(arguments: &Value) -> Result<Value, String> {
     let mut answer = found(cache::load(&file), search);
     answer["last_changed"] = json!(last_changed);
     Ok(answer)
+}
+
+/// The search, and whether only apps with an update count. A search is for any installed app, unless it says otherwise.
+fn wanted(arguments: &Value) -> (&str, bool) {
+    let search = arguments["search"].as_str().unwrap_or_default().trim();
+    (search, arguments["only_updates"].as_bool().unwrap_or(search.is_empty()))
 }
 
 fn found(mut apps: Vec<Package>, search: &str) -> Value {
@@ -217,6 +226,15 @@ mod tests {
             );
         }
         assert!(call("update_app", &json!({}), false).is_none());
+    }
+
+    #[test]
+    fn a_search_covers_every_installed_app_and_a_plain_question_only_updates() {
+        assert_eq!(wanted(&json!({})), ("", true));
+        assert_eq!(wanted(&json!({ "search": " " })), ("", true));
+        assert_eq!(wanted(&json!({ "search": " OBS " })), ("OBS", false));
+        assert_eq!(wanted(&json!({ "search": "OBS", "only_updates": true })), ("OBS", true));
+        assert_eq!(wanted(&json!({ "only_updates": false })), ("", false));
     }
 
     #[test]
