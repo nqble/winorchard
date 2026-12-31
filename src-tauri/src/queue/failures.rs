@@ -12,8 +12,8 @@ use crate::winget::{Action, Outcome};
 use crate::{app_info, debug};
 
 const KEPT: usize = 20;
-/// The end of what a tool printed says why it failed.
-const TOOL_LINES: usize = 40;
+/// The end of a log says why it failed.
+const LOG_LINES: usize = 40;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Failure {
@@ -27,16 +27,17 @@ pub struct Failure {
     pub version: String,
     pub available: Option<String>,
     pub message: String,
-    /// Of a command-line tool: the last lines it printed.
-    pub printed: Vec<String>,
+    /// The end of the installer's log, or of what a command-line tool printed. Empty when there was none.
+    pub log: Vec<String>,
 }
 
 pub fn default_file() -> PathBuf {
     app_info::data_dir().join("failures.json")
 }
 
-/// Notes how one app or tool ended. `printed`: what a tool printed.
-pub fn remember(file: &Path, item: &QueueItem, outcome: &Outcome, printed: &[String]) {
+/// Notes how one app or tool ended. `log` is only read after a failure: winget deletes its logs after a week, and a
+/// later try leaves another one.
+pub fn remember(file: &Path, item: &QueueItem, outcome: &Outcome, log: impl FnOnce() -> Vec<String>) {
     let mut failures = load(file);
     let known = failures.len();
     failures.retain(|failure| !super::is_app(item, &failure.id, &failure.source));
@@ -44,6 +45,8 @@ pub fn remember(file: &Path, item: &QueueItem, outcome: &Outcome, printed: &[Str
         return;
     }
     if !outcome.success {
+        let mut log = log();
+        log.drain(..log.len().saturating_sub(LOG_LINES));
         failures.push(Failure {
             time: debug::timestamp(SystemTime::now()),
             action: item.action,
@@ -53,20 +56,11 @@ pub fn remember(file: &Path, item: &QueueItem, outcome: &Outcome, printed: &[Str
             version: item.pkg.version.clone(),
             available: item.pkg.available.clone(),
             message: outcome.message.clone(),
-            printed: printed[printed.len().saturating_sub(TOOL_LINES)..].to_vec(),
+            log,
         });
     }
     failures.drain(..failures.len().saturating_sub(KEPT));
-    save(file, &failures);
-}
-
-/// Written beside the file first and then put in its place: an AI app may read it at any moment.
-fn save(file: &Path, failures: &[Failure]) {
-    let new = file.with_extension("new");
-    let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
-        .and_then(|_| fs::write(&new, serde_json::to_string(failures).unwrap_or_default()))
-        .and_then(|_| fs::rename(&new, file));
-    if let Err(error) = written {
+    if let Err(error) = app_info::save_json(file, &failures) {
         debug::problem(&format!("Saving the failures failed: {error}"));
     }
 }
@@ -109,12 +103,12 @@ mod tests {
     fn an_app_keeps_its_newest_failure_until_it_updates() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("failures.json");
-        remember(&file, &item("A.A"), &ended(false, "Blocked"), &[]);
-        remember(&file, &item("B.B"), &ended(false, "No space"), &[]);
-        remember(&file, &item("a.a"), &ended(false, "In use"), &[]);
+        remember(&file, &item("A.A"), &ended(false, "Blocked"), Vec::new);
+        remember(&file, &item("B.B"), &ended(false, "No space"), Vec::new);
+        remember(&file, &item("a.a"), &ended(false, "In use"), Vec::new);
         let messages = |failures: Vec<Failure>| failures.into_iter().map(|failure| failure.message).collect::<Vec<_>>();
         assert_eq!(messages(load(&file)), ["No space", "In use"]);
-        remember(&file, &item("A.A"), &ended(true, ""), &[]);
+        remember(&file, &item("A.A"), &ended(true, ""), Vec::new);
         assert_eq!(messages(load(&file)), ["No space"]);
     }
 
@@ -124,23 +118,20 @@ mod tests {
         let file = folder.path().join("failures.json");
         let printed: Vec<String> = (0..100).map(|line| line.to_string()).collect();
         for number in 0..KEPT + 5 {
-            remember(
-                &file,
-                &item(&format!("App.{number}")),
-                &ended(false, "Blocked"),
-                &printed,
-            );
+            remember(&file, &item(&format!("App.{number}")), &ended(false, "Blocked"), || {
+                printed.clone()
+            });
         }
         let failures = load(&file);
         assert_eq!((failures.len(), failures[0].id.as_str()), (KEPT, "App.5"));
-        assert_eq!(failures[0].printed, printed[100 - TOOL_LINES..]);
+        assert_eq!(failures[0].log, printed[100 - LOG_LINES..]);
     }
 
     #[test]
     fn a_success_without_an_earlier_failure_writes_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("failures.json");
-        remember(&file, &item("A.A"), &ended(true, ""), &[]);
+        remember(&file, &item("A.A"), &ended(true, ""), Vec::new);
         assert!(!file.exists());
     }
 }

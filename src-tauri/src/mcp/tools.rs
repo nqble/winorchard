@@ -6,7 +6,6 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::installer_log;
 use crate::queue::failures::{self, Failure};
 use crate::winget::cache;
 use crate::{debug, in_use, problem_report, topgrade};
@@ -47,8 +46,8 @@ pub fn list() -> Value {
         tool(
             "explain_failure",
             "Why an app failed",
-            "Everything known about one failure from list_failures: its reason, the end of the installer's log (winget \
-             keeps those for about a week), and programs that are using the app's files right now.",
+            "Everything known about one failure from list_failures: its reason, the end of the installer's log if it \
+             wrote one, and programs that are using the app's files right now.",
             json!({
                 "type": "object",
                 "properties": { "id": { "type": "string", "description": "The app's id from list_failures" } },
@@ -59,8 +58,8 @@ pub fn list() -> Value {
         tool(
             "list_apps",
             "Installed apps",
-            "Installed apps with their versions, as of WinOrchard's last check (UTC). `available` is the newer \
-             version. Updates may include some the user skipped or hid.",
+            "Installed apps with their versions, from the list WinOrchard saved. `last_changed` (UTC) is when \
+             it was last written, by a check or by an update of one app. `available` is the newer version. Updates may include some the user skipped or hid.",
             json!({
                 "type": "object",
                 "properties": {
@@ -72,15 +71,15 @@ pub fn list() -> Value {
     ])
 }
 
-/// `None`: there is no such tool. The switch is read each time, so turning it off works at once.
-pub fn call(name: &str, arguments: &Value) -> Option<Answer> {
+/// `None`: there is no such tool. `on`: the switch, read for each call so turning it off works at once.
+pub fn call(name: &str, arguments: &Value, on: bool) -> Option<Answer> {
     let run: fn(&Value) -> Result<Value, String> = match name {
         "list_failures" => |_| Ok(list_failures(failures::load(&failures::default_file()))),
         "explain_failure" => explain_failure,
         "list_apps" => list_apps,
         _ => return None,
     };
-    if !super::is_on() {
+    if !on {
         return Some(answer(Err(TURNED_OFF.into())));
     }
     debug::log(&format!("An AI app asked for {name}"));
@@ -89,10 +88,20 @@ pub fn call(name: &str, arguments: &Value) -> Option<Answer> {
 
 fn answer(result: Result<Value, String>) -> Answer {
     let is_error = result.is_err();
-    let text = result.map_or_else(|error| error, |value| value.to_string());
-    Answer {
-        text: problem_report::hide_own_names(&text),
-        is_error,
+    let text = result.map_or_else(|error| error, |value| without_names(value).to_string());
+    Answer { text, is_error }
+}
+
+/// Before the text becomes JSON: its extra backslashes look like folders.
+fn without_names(value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(problem_report::hide_own_names(&text)),
+        Value::Array(items) => items.into_iter().map(without_names).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, without_names(value)))
+            .collect(),
+        other => other,
     }
 }
 
@@ -123,12 +132,10 @@ fn explain_failure(arguments: &Value) -> Result<Value, String> {
         .find(|failure| failure.id.eq_ignore_ascii_case(id))
         .ok_or("WinOrchard has no failure with that id. list_failures has the ids.")?;
     let mut all = summary(failure);
-    if failure.source == topgrade::SOURCE {
-        all["log"] = json!(failure.printed);
-        return Ok(all);
+    all["log"] = json!(failure.log);
+    if failure.source != topgrade::SOURCE {
+        all["programs_using_it_now"] = json!(in_use::programs_using(&failure.name));
     }
-    all["log"] = json!(installer_log::end_of(failure));
-    all["programs_using_it_now"] = json!(in_use::programs_using(&failure.name));
     Ok(all)
 }
 
@@ -139,8 +146,9 @@ fn list_apps(arguments: &Value) -> Result<Value, String> {
     } else {
         cache::installed_file()
     };
-    let checked = last_change(&file).ok_or("WinOrchard hasn't checked this PC's apps yet. The user can open it.")?;
-    Ok(json!({ "checked": checked, "apps": cache::load(&file) }))
+    let last_changed =
+        last_change(&file).ok_or("WinOrchard hasn't checked this PC's apps yet. The user can open it.")?;
+    Ok(json!({ "last_changed": last_changed, "apps": cache::load(&file) }))
 }
 
 fn last_change(file: &Path) -> Option<String> {
@@ -163,7 +171,7 @@ mod tests {
             version: "1".into(),
             available: Some("2".into()),
             message: "Blocked".into(),
-            printed: vec!["error: no space".into()],
+            log: vec!["error: no space".into()],
         }
     }
 
@@ -176,22 +184,24 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_tool_exists_and_says_it_only_reads() {
+    fn every_listed_tool_only_reads_and_says_nothing_while_access_is_off() {
         for tool in list().as_array().unwrap() {
-            assert!(
-                call(tool["name"].as_str().unwrap(), &json!({})).is_some(),
-                "{}",
-                tool["name"]
-            );
+            let shown = call(tool["name"].as_str().unwrap(), &json!({}), false).unwrap();
+            assert_eq!((shown.text.as_str(), shown.is_error), (TURNED_OFF, true));
             assert_eq!(tool["annotations"]["readOnlyHint"], true);
         }
-        assert!(call("update_app", &json!({})).is_none());
+        assert!(call("update_app", &json!({}), false).is_none());
     }
 
     #[test]
-    fn answers_hide_the_account() {
-        let shown = answer(Ok(json!({ "log": [r"No file C:\Users\Sam Doe\x.exe"] })));
-        assert_eq!(shown.text, r#"{"log":["No file C:\\Users\\<you>\\x.exe"]}"#);
+    fn answers_hide_the_account_and_stay_json() {
+        let log = [
+            r"No file C:\Users\Sam Doe\x.exe",
+            r#"Cannot write to "C:\Users". Ask an admin."#,
+        ];
+        let shown = answer(Ok(json!({ "log": log })));
+        let read: Value = serde_json::from_str(&shown.text).unwrap();
+        assert_eq!(read, json!({ "log": [r"No file C:\Users\<you>\x.exe", log[1]] }));
         assert!(!shown.is_error && answer(Err("x".into())).is_error);
     }
 }

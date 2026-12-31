@@ -25,7 +25,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `main.rs`                    | Entry point: registers commands, writes `ui/bindings.ts` in development builds, starts the window.                                  |
 | `single_instance.rs`         | Lets the app open only once: a second start opens or shows the first one's window.                                                  |
 | `background.rs`              | Keeps the app in the notification area when its window closes: the icon, freeing the window, Quit.                                  |
-| `app_info.rs`                | The app's name, version and data folder (`%LOCALAPPDATA%\WinOrchard`).                                                              |
+| `app_info.rs`                | The app's name, version and data folder (`%LOCALAPPDATA%\WinOrchard`), and saving a list there whole.                               |
 | `debug.rs`                   | The log (`<data folder>\logs\app.log`): what ran, how long it took, how it ended, and where it crashed.                             |
 | `problem_report.rs`          | The text of "Report a problem": versions and the log's newest problems, with names hidden.                                          |
 | `powershell.rs`              | Runs a PowerShell script with no console window; hands it the bundled winget module; user input in environment variables.           |
@@ -34,6 +34,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `winget/mod.rs`              | The winget scripts and their parsing: `list_updates`, `search`, `run_action`.                                                       |
 | `winget/rank.rs`             | Orders search results so the app a person meant comes first.                                                                        |
 | `winget/errors.rs`           | winget's status names and error codes in plain words.                                                                               |
+| `winget/installer_log.rs`    | The lines of an installer's own log that say why it failed.                                                                         |
 | `winget/installer_reason.rs` | Why an installer failed, in its own words, from Windows' event log.                                                                 |
 | `winget/parts.rs`            | Leaves out what only belongs to other apps, such as Store frameworks.                                                               |
 | `winget/cache.rs`            | Saved lists: the last updates (shown at once at startup) and every installed app (for Installed and Discover).                      |
@@ -45,7 +46,6 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `mcp/mod.rs`                 | What AI apps may read: the switch, and the server an AI app starts with `--mcp`.                                                    |
 | `mcp/protocol.rs`            | The protocol's messages (MCP), for older and newer AI apps.                                                                         |
 | `mcp/tools.rs`               | What an AI app can ask, and the answers, with names hidden.                                                                         |
-| `mcp/installer_log.rs`       | The lines of an installer's own log that say why it failed.                                                                         |
 | `elevated.rs`                | One administrator prompt for several apps: a helper that only updates the ids it was started with.                                  |
 | `pipe.rs`                    | The private line WinOrchard and that helper talk over.                                                                              |
 | `shortcuts.rs`               | Removes desktop shortcuts and Start menu entries that installs, and updates on the desktop, add.                                    |

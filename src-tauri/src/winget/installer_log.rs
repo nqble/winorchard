@@ -3,9 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-
-use crate::queue::failures::Failure;
-use crate::winget::Action;
+use std::time::SystemTime;
 
 const LOG_FOLDER: &str = r"Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir";
 const LINES: usize = 30;
@@ -17,33 +15,27 @@ const FAILED_STEP: &str = "Return value 3";
 /// Every setting of the installer and the account's number: no reason in them, but private things.
 const LEFT_OUT: [&str; 3] = ["Property(", "PROPERTY CHANGE", "S-1-5-21-"];
 
-/// Empty when there is no log.
-pub fn end_of(failure: &Failure) -> Vec<String> {
-    let version = match failure.action {
-        Action::Update => failure.available.as_deref().unwrap_or(&failure.version),
-        Action::Install | Action::Uninstall => &failure.version,
-    };
+/// Of the log an app's installer wrote since `started`; an older one is about another try. Empty when there is none.
+pub fn since(started: SystemTime, id: &str) -> Vec<String> {
     let Some(data) = std::env::var_os("LOCALAPPDATA") else {
         return Vec::new();
     };
-    newest(
-        &Path::new(&data).join(LOG_FOLDER),
-        &format!("{}.{version}-", failure.id),
-    )
-    .and_then(|file| fs::read(file).ok())
-    .map(|bytes| telling_lines(&decode(&bytes)))
-    .unwrap_or_default()
+    newest(&Path::new(&data).join(LOG_FOLDER), id, started)
+        .and_then(|file| fs::read(file).ok())
+        .map(|bytes| telling_lines(&decode(&bytes)))
+        .unwrap_or_default()
 }
 
-fn newest(folder: &Path, start: &str) -> Option<PathBuf> {
-    let start = start.to_lowercase();
+fn newest(folder: &Path, id: &str, started: SystemTime) -> Option<PathBuf> {
+    let start = format!("{id}.").to_lowercase();
     let logs = fs::read_dir(folder).ok()?.flatten().filter(|entry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
         name.starts_with(&start) && name.ends_with(".log")
     });
     logs.filter_map(|entry| {
         let data = entry.metadata().ok()?;
-        (data.len() <= MAX_BYTES).then_some((data.modified().ok()?, entry.path()))
+        let written = data.modified().ok()?;
+        (written >= started && data.len() <= MAX_BYTES).then(|| (written, entry.path()))
     })
     .max()
     .map(|(_, file)| file)
@@ -80,6 +72,8 @@ fn telling_lines(log: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -105,17 +99,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_log_of_this_app_and_version_counts() {
+    fn only_a_log_of_this_app_and_this_try_counts() {
         let folder = tempfile::tempdir().unwrap();
-        for name in [
-            "App.One.2.0-26-12-31.log",
-            "App.One.Beta.2.0-26-12-31.log",
-            "App.One.2.0-26.txt",
-        ] {
-            fs::write(folder.path().join(name), "").unwrap();
-        }
-        let found = newest(folder.path(), "app.one.2.0-").unwrap();
+        let started = SystemTime::now();
+        let write = |name: &str, written: SystemTime| {
+            let file = fs::File::create(folder.path().join(name)).unwrap();
+            file.set_modified(written).unwrap();
+        };
+        let minute = Duration::from_secs(60);
+        write("App.One.2.0-26-12-30.log", started - minute);
+        write("App.Two.2.0-26-12-31.log", started + minute);
+        write("App.One.2.0-26.txt", started + minute);
+        assert_eq!(newest(folder.path(), "App.One", started), None);
+        write("App.One.2.0-26-12-31.log", started + minute);
+        let found = newest(folder.path(), "app.one", started).unwrap();
         assert_eq!(found.file_name().unwrap(), "App.One.2.0-26-12-31.log");
-        assert_eq!(newest(folder.path(), "App.One.1.0-"), None);
     }
 }

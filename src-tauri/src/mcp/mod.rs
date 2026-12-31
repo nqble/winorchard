@@ -3,7 +3,6 @@
 //! window, and it ends with the AI app. Reading only: nothing here updates, removes or changes anything.
 //! Messages: `protocol.rs`. What can be asked: `tools.rs`. Decision: docs/decisions/0006-read-only-access-for-ai-apps.md.
 
-mod installer_log;
 mod protocol;
 mod tools;
 
@@ -45,7 +44,7 @@ pub fn serve() {
     let mut output = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { return };
-        let Some(answer) = protocol::answer(&line, tools::call) else {
+        let Some(answer) = protocol::answer(&line, |name, arguments| tools::call(name, arguments, is_on())) else {
             continue;
         };
         if writeln!(output, "{answer}").and_then(|()| output.flush()).is_err() {

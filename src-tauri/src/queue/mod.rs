@@ -11,7 +11,7 @@ pub mod pending;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -22,7 +22,7 @@ use crate::leftovers::{self, Stayed, lists::Leftovers};
 use crate::sample::{self, Sample};
 use crate::shortcuts::{Before, Shortcuts};
 use crate::topgrade::{self, logs::ToolLogs};
-use crate::winget::{self, Action, Outcome, Package, cache, errors, installer_reason};
+use crate::winget::{self, Action, Outcome, Package, cache, errors, installer_log, installer_reason};
 use crate::{debug, elevated, icons, in_use};
 use admin::Admin;
 
@@ -229,9 +229,9 @@ impl Queue {
             let outcome = if next.is_tool() {
                 let logs = app.state::<Arc<ToolLogs>>();
                 let outcome = logs.update(app, &next.pkg.id);
-                let printed = logs.of(&next.pkg.id).map(|log| log.lines).unwrap_or_default();
                 if !pretend {
-                    failures::remember(&failures::default_file(), &next, &outcome, &printed);
+                    let printed = || logs.of(&next.pkg.id).map(|log| log.lines).unwrap_or_default();
+                    failures::remember(&failures::default_file(), &next, &outcome, printed);
                 }
                 outcome
             } else if pretend {
@@ -245,8 +245,10 @@ impl Queue {
             } else {
                 let before = Before::look(app, next.action, next.shortcuts);
                 let before_uninstall = leftovers::Before::look(&next.pkg, next.action);
+                let started = SystemTime::now();
                 let outcome = run_one(&next, &mut admin);
-                failures::remember(&failures::default_file(), &next, &outcome, &[]);
+                let log = || installer_log::since(started, &next.pkg.id);
+                failures::remember(&failures::default_file(), &next, &outcome, log);
                 if outcome.success {
                     let stayed = before_uninstall.and_then(|before| before.what_stayed(&next.pkg));
                     note_leftovers(app, &next, stayed);
