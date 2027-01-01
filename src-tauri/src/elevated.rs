@@ -4,8 +4,11 @@
 //! Safety: the apps it may update are fixed when it starts. They travel inside the script itself as base64 data
 //! (never pasted in as code), and Windows shows the prompt for that exact script. WinOrchard then only says which of
 //! those apps to do next, through a private pipe (`pipe.rs`); an id outside the list is refused. It can only update,
-//! never install, and it quits when WinOrchard closes, because the pipe closes too. PowerShell itself has to come from
-//! a folder only administrators can change (`powershell::protected_executable`).
+//! never install, and it quits when WinOrchard closes, because the pipe closes too.
+//!
+//! Nothing it runs comes from a folder that can be changed without administrator rights: PowerShell itself
+//! (`powershell::protected_executable`), the modules PowerShell loads by itself (`OWN_MODULES_ONLY`), and winget's
+//! module, which it copies and checks first (`LOAD_MODULE`).
 //!
 //! `delete_shared_shortcuts` asks separately, and its script only deletes shortcuts in Windows' two shared folders.
 
@@ -40,6 +43,48 @@ const CONNECT_TIMEOUT_MS: u32 = 10_000;
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// The longest winget id the helper accepts (winget's own limit is 128).
 const MAX_ID_LENGTH: usize = 128;
+
+/// First in every script that runs as administrator. PowerShell loads a module by itself when one of its commands is
+/// first used, from the folders in this list, and the account's own Documents folder is one of them. Only folders that
+/// take administrator rights to change stay: PowerShell's own and Windows' two, which installers the helper starts may
+/// need. Not `Join-Path`: that would load a module before the list is set. Not `$env:SystemRoot`: the account sets it.
+const OWN_MODULES_ONLY: &str = "$env:PSModulePath=$PSHOME+'\\Modules;'+\
+    [Environment]::GetFolderPath('ProgramFiles')+'\\WindowsPowerShell\\Modules;'+\
+    [Environment]::GetFolderPath('System')+'\\WindowsPowerShell\\v1.0\\Modules';";
+
+/// Loads winget's module for the helper. The bundled module lies in WinOrchard's own folder, which any program of the
+/// account can change, so the helper takes a copy into a new folder that only administrators can open, and loads that
+/// copy only if every file in it that PowerShell could run was signed by one of `$signers` (those of
+/// `resources/winget`; a test checks them; "Microsoft Windows" is what a PC answers when its own Windows lists the same
+/// file, as Windows Server does for Newtonsoft's).Nobody else may read the copy either: a link in the bundled folder could
+/// have files of the administrator copied into it. A second PowerShell deletes the copy once the helper has ended; it
+/// is a new process, so it sets its own module folders. The next helper deletes what a stopped one left.
+/// This stops a program without administrator rights when another account answers Windows' prompt. A program of the
+/// answering account itself can also make Windows trust a signer of its own, and replace WinOrchard.
+/// shortcut: that also takes the copy of a helper another account is running right now, whose update then fails;
+/// give each helper a lock on its copy if two accounts ever update as administrator at the same moment.
+const LOAD_MODULE: &str = "\
+    $signers='Microsoft Corporation','Microsoft 3rd Party Application Component','Json.NET (.NET Foundation)',\
+     'Microsoft Windows';\
+    if(-not $modules){Import-Module Microsoft.WinGet.Client}else{\
+     $root=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WinOrchard helper';\
+     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue;\
+     $copy=(New-Item -ItemType Directory -Path (Join-Path $root ([guid]::NewGuid()))).FullName;\
+     $acl=Get-Acl -LiteralPath $copy;$acl.SetSecurityDescriptorSddlForm('D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)','Access');\
+     Set-Acl -LiteralPath $copy -AclObject $acl;$env:WINORCHARD_COPY=$copy;\
+     Start-Process -WindowStyle Hidden -FilePath (Get-Process -Id $PID).Path -ArgumentList \"-NoProfile -NonInteractive \
+      -Command `$env:PSModulePath=`$PSHOME+'\\Modules';Wait-Process -Id $PID -ErrorAction SilentlyContinue;\
+      Remove-Item -LiteralPath `$env:WINORCHARD_COPY -Recurse -Force;\
+      [IO.Directory]::Delete((Split-Path `$env:WINORCHARD_COPY))\";\
+     Copy-Item -LiteralPath (Join-Path $modules 'Microsoft.WinGet.Client') -Destination $copy -Recurse;\
+     foreach($f in Get-ChildItem -LiteralPath $copy -Recurse -Force){\
+      if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw \"winget's module has a link: $($f.Name)\"};\
+      if($f.PSIsContainer -or $f.Extension -in '.txt','.xml'){continue};\
+      $s=Get-AuthenticodeSignature -LiteralPath $f.FullName;\
+      $by=if($s.SignerCertificate){$s.SignerCertificate.GetNameInfo('SimpleName',$false)};\
+      if($s.Status -ne 'Valid' -or $by -cnotin $signers){\
+       throw \"winget's module has a file of unknown origin: $($f.Name), signed by '$by' ($($s.StatusMessage))\"}};\
+     Import-Module (Join-Path $copy 'Microsoft.WinGet.Client')};";
 
 /// How asking for administrator rights ended.
 pub enum Start {
@@ -253,7 +298,8 @@ fn delete_script(files: &[PathBuf]) -> String {
 }
 
 /// The helper's script. Data (the allow-list, the pipe's name, the bundled modules folder) goes in as base64 and is
-/// decoded inside the script, so nothing in an app's id can change what the script does. It first says whether it has
+/// decoded inside the script, so nothing in an app's id can change what the script does. Without bundled modules (a
+/// bare `cargo run`) winget's module has to be one of PowerShell's own. It first says whether it has
 /// administrator rights, then answers each id with one line. `Anonymous`: WinOrchard's end of the pipe can't borrow
 /// the helper's rights. `$allowed` without `@( )`: in Windows' own PowerShell that would make the whole list one app.
 fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> String {
@@ -262,8 +308,7 @@ fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> Str
     let modules = modules.map(|path| encode(&path.to_string_lossy())).unwrap_or_default();
     format!(
         "$ErrorActionPreference='Stop';function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
-         $modules=D '{modules}';if($modules){{$env:PSModulePath=$modules+';'+$env:PSModulePath}};\
-         Import-Module Microsoft.WinGet.Client;{update_app}\
+         $modules=D '{modules}';{LOAD_MODULE}{update_app}\
          $allowed=ConvertFrom-Json (D '{allowed}');\
          $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(D '{pipe}'),[IO.Pipes.PipeDirection]::InOut,\
           [IO.Pipes.PipeOptions]::None,[Security.Principal.TokenImpersonationLevel]::Anonymous);\
@@ -318,6 +363,7 @@ fn run_as_administrator(script: &str) -> Result<ProcessHandle, Start> {
 /// Windows' default Restricted policy stops Import-Module at the bundled module's Format.ps1xml.
 /// -EncodedCommand takes the script as base64 of UTF-16LE.
 fn administrator_parameters(script: &str) -> String {
+    let script = format!("{OWN_MODULES_ONLY}{script}");
     let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     format!(
         "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -EncodedCommand {}",
@@ -424,7 +470,7 @@ mod tests {
         let (_, rest) = script.split_once(';').unwrap();
         let shared_root = root.join("Shared").display().to_string();
         powershell::run(
-            &format!("$roots=@([IO.Path]::GetFullPath($env:SHARED)+'\\');{rest}"),
+            &format!("{OWN_MODULES_ONLY}$roots=@([IO.Path]::GetFullPath($env:SHARED)+'\\');{rest}"),
             &[("SHARED", &shared_root)],
         )
         .unwrap();
@@ -507,11 +553,11 @@ mod tests {
     }
 
     #[test]
-    fn the_administrator_helper_allows_the_bundled_module() {
-        let script = "Write-Output 'hi'";
+    fn the_administrator_helper_allows_the_bundled_module_and_searches_protected_folders_only() {
+        let script = format!("{OWN_MODULES_ONLY}Write-Output 'hi'");
         let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(
-            administrator_parameters(script),
+            administrator_parameters("Write-Output 'hi'"),
             format!(
                 "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -EncodedCommand {}",
                 BASE64.encode(utf16)
@@ -532,17 +578,122 @@ mod tests {
     }
 
     #[test]
-    fn the_script_points_powershell_at_the_bundled_modules() {
+    fn the_script_loads_the_bundled_module_from_its_checked_copy_only() {
         let allowed = [Allowed {
             id: "A.B",
             source: "winget",
             for_everyone: false,
         }];
-        let modules = Path::new(r"C:\Program Files\WinOrchard\winget");
+        let modules = Path::new(r"C:\Users\Me\AppData\Local\WinOrchard\winget");
         let script = helper_script(&allowed, "pipe", Some(modules));
-        assert!(script.contains("$modules=D '"));
-        assert!(script.contains("$env:PSModulePath=$modules+';'+$env:PSModulePath"));
-        assert!(!script.contains(r"C:\Program Files\WinOrchard\winget"));
+        assert!(!script.contains(r"WinOrchard\winget"));
         assert!(script.contains(&BASE64.encode(modules.to_string_lossy().as_bytes())));
+        assert!(script.contains("Import-Module (Join-Path $copy 'Microsoft.WinGet.Client')"));
+        assert!(
+            !script.contains("PSModulePath=$modules"),
+            "the bundled folder is never searched"
+        );
+    }
+
+    /// The module-loading part of the helper in `program`, with a folder of this test in place of Program Files (no
+    /// administrator rights here) and everyone let into the copy, so the test can look at it. Prints the module's folder.
+    fn load_module(program: &Path, modules: &Path, root: &Path, load: &str) -> std::process::Output {
+        let load = load
+            .replace("[Environment]::GetFolderPath('ProgramFiles')", "$env:TEST_ROOT")
+            .replace("(A;OICI;FA;;;SY)", "(A;OICI;FA;;;SY)(A;OICI;FA;;;WD)");
+        assert!(load.contains("$env:TEST_ROOT") && load.contains(";;;WD)"));
+        let script = format!(
+            "{OWN_MODULES_ONLY}$ErrorActionPreference='Stop';$modules=$env:TEST_MODULES;{load}\
+             (Get-Command Update-WinGetPackage).Module.ModuleBase"
+        );
+        Command::new(program)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "RemoteSigned",
+                "-Command",
+                &script,
+            ])
+            .env("TEST_ROOT", root)
+            .env("TEST_MODULES", modules)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap()
+    }
+
+    /// The second PowerShell deletes the copy a moment after the first has ended.
+    fn is_cleaned_up(root: &Path) -> bool {
+        let started = Instant::now();
+        while root.join("WinOrchard helper").exists() && started.elapsed() < READY_TIMEOUT {
+            thread::sleep(POLL_INTERVAL);
+        }
+        !root.join("WinOrchard helper").exists()
+    }
+
+    /// Fails when a new version of the bundled module has a signer `LOAD_MODULE` doesn't name.
+    #[test]
+    fn the_bundled_module_is_loaded_from_a_copy_in_both_powershells() {
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"resources\winget");
+        for program in [powershell::executable(), PathBuf::from("powershell.exe")] {
+            let root = tempfile::tempdir().unwrap();
+            let loaded = load_module(&program, &bundled, root.path(), LOAD_MODULE);
+            let (printed, errors) = (
+                String::from_utf8_lossy(&loaded.stdout),
+                String::from_utf8_lossy(&loaded.stderr),
+            );
+            assert!(loaded.status.success(), "{}: {errors}", program.display());
+            assert!(
+                printed.contains("WinOrchard helper"),
+                "{}: {printed}",
+                program.display()
+            );
+            assert!(!printed.contains("resources"), "{}: {printed}", program.display());
+            assert!(is_cleaned_up(root.path()), "{}", program.display());
+        }
+    }
+
+    /// A valid signature is not enough: anyone can buy one.
+    #[test]
+    fn a_module_signed_by_somebody_else_is_refused() {
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"resources\winget");
+        let without_microsoft = LOAD_MODULE.replace("'Microsoft Corporation',", "");
+        assert_ne!(without_microsoft, LOAD_MODULE);
+        let root = tempfile::tempdir().unwrap();
+        let loaded = load_module(Path::new("powershell.exe"), &bundled, root.path(), &without_microsoft);
+        let errors = String::from_utf8_lossy(&loaded.stderr);
+        assert!(
+            !loaded.status.success() && errors.contains("unknown origin"),
+            "{errors}"
+        );
+        assert!(is_cleaned_up(root.path()));
+    }
+
+    /// PowerShell 7 makes its list of module folders anew when it starts, with the account's own folder first.
+    #[test]
+    fn the_powershell_that_deletes_the_copy_searches_its_own_folder_only() {
+        assert!(LOAD_MODULE.contains("-Command `$env:PSModulePath=`$PSHOME+'\\Modules';Wait-Process"));
+    }
+
+    /// The bundled folder is the account's own: another program could have put its own module there.
+    #[test]
+    fn a_module_nobody_signed_is_refused_before_it_runs() {
+        let (made_up, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let module = made_up.path().join("Microsoft.WinGet.Client");
+        let ran = made_up.path().join("ran.txt");
+        fs::create_dir(&module).unwrap();
+        let code = format!(
+            "Set-Content -LiteralPath '{}' 1;function Update-WinGetPackage{{}}",
+            ran.display()
+        );
+        fs::write(module.join("Microsoft.WinGet.Client.psm1"), code).unwrap();
+        for program in [powershell::executable(), PathBuf::from("powershell.exe")] {
+            let loaded = load_module(&program, made_up.path(), root.path(), LOAD_MODULE);
+            let errors = String::from_utf8_lossy(&loaded.stderr);
+            assert!(!loaded.status.success(), "{}", program.display());
+            assert!(errors.contains("unknown origin"), "{}: {errors}", program.display());
+            assert!(!ran.exists(), "{}", program.display());
+            assert!(is_cleaned_up(root.path()), "{}", program.display());
+        }
     }
 }

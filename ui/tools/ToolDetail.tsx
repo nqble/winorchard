@@ -74,7 +74,7 @@ const REASONS: Record<string, () => string> = {
   Unavailable: () => t("Topgrade can't update it on its own."),
 };
 
-/** When its install ends, `useQueue` looks for it again. */
+/** When its install ends, `useQueue` looks for it again. The queue knows this id (`src-tauri/src/shown.rs`). */
 const TOPGRADE: Package = {
   id: 'topgrade-rs.topgrade',
   name: 'Topgrade',

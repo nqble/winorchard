@@ -73,6 +73,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `icon_cache.rs`              | Keeps found icons on disk, and says when one is looked up again.                                                                    |
 | `icons.rs`, `icons.ps1`      | App icons for the lists, from uninstall entries, the Start menu and Store packages.                                                 |
 | `sample.rs`                  | Sample mode (Settings > Developer): made-up apps and tools, pretend actions, to try screens safely.                                 |
+| `shown.rs`                   | The apps shown in this session: the queue takes no other.                                                                           |
 | `topgrade/mod.rs`            | The Tools tab's work: find Topgrade, look for tools with four dry runs at once, preview or run only those.                          |
 | `topgrade/logs.rs`           | Updates a tool for the queue, keeps its log, sends the log to the window as it grows, and can end the tool.                         |
 | `topgrade/process.rs`        | Runs a program, hands over its output as it comes, and can end it with everything it started.                                       |
@@ -92,7 +93,8 @@ generates into `ui/bindings.ts` each time a development build starts.
 ### What runs as administrator
 
 Two PowerShell scripts, both in `elevated.rs`, and only after Windows' own prompt: updating the apps named when the helper
-started, and moving new shortcuts from the two folders all accounts share to the Recycle Bin. Both take their data as base64, never as
+started (with a second PowerShell that only deletes the helper's copy of winget's module afterwards), and moving new
+shortcuts from the two folders all accounts share to the Recycle Bin. Both take their data as base64, never as
 code, and check it again inside the script. They start a PowerShell that only administrators can replace. The helper
 can't be asked for anything but an id from its list, and ends with WinOrchard.
 
@@ -102,8 +104,10 @@ except to Rust and GitHub's release notes. A new outside address has to be added
 WinOrchard is installed for one account, so this can't protect against a program that already runs as that account.
 
 `resources/winget/` holds the x64 `Microsoft.WinGet.Client` PowerShell module shipped with the app. Tauri copies it
-next to the executable as `winget/`; `powershell.rs` hands that folder to the scripts (including the administrator
-helper in `elevated.rs`), which put it at the front of `PSModulePath` before importing the module.
+next to the executable as `winget/`; `powershell.rs` hands that folder to the scripts, which put it at the front of
+`PSModulePath` before importing the module. The administrator helper in `elevated.rs` doesn't trust that folder,
+which any program of the account can change: it copies the module into `Program Files\WinOrchard helper`, in a
+folder only administrators can open, checks there who signed each file, loads the copy, and deletes it when it ends.
 
 ## Window: `ui/`
 

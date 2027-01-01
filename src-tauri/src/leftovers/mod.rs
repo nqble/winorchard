@@ -148,7 +148,7 @@ impl Before {
         let mut pointers = pointers::read_all();
         pointers.retain(Pointer::works);
         Some(Self {
-            entries: entries::all(),
+            entries: with_msi_folder(entries::all(), package, entries::msi_program_folder),
             pointers,
         })
     }
@@ -170,6 +170,25 @@ impl Before {
             items: found,
         })
     }
+}
+
+/// An .msi's entry rarely says where the app lies. Its folder would then count as one only named after the app, which
+/// can be removed with the person's files in it; an install folder can't.
+fn with_msi_folder(
+    mut entries: Vec<Entry>,
+    package: &Package,
+    program_folder: impl Fn(&str) -> Option<PathBuf>,
+) -> Vec<Entry> {
+    let app = entries::of_app(&entries, &package.id, &package.name);
+    let index = app.and_then(|app| entries.iter().position(|entry| std::ptr::eq(entry, app)));
+    if let Some(entry) = index.map(|index| &mut entries[index])
+        && entry.windows_installer
+        && entry.folder.trim().is_empty()
+        && let Some(folder) = program_folder(&entry.key)
+    {
+        entry.folder = folder.to_string_lossy().into_owned();
+    }
+    entries
 }
 
 /// A program that still runs from a folder shows that something else uses it.
@@ -259,6 +278,30 @@ mod tests {
             publisher: publisher.into(),
             ..entry
         }
+    }
+
+    /// Without its folder, an .msi app's install folder is shown as one only named after it, with a tick box.
+    #[test]
+    fn only_an_msi_app_without_a_folder_gets_the_one_windows_installer_knows() {
+        let msi = |key, folder: &str| Entry {
+            windows_installer: true,
+            folder: folder.into(),
+            ..entry(Place::Machine64, key, "Example Player")
+        };
+        let known = |_: &str| Some(PathBuf::from(r"C:\Apps\Example Player"));
+        let folder_after = |entry: Entry, id: &str| {
+            let name = id.replace('.', " ");
+            let entries = with_msi_folder(vec![entry], &package(id, &name), known);
+            entries[0].folder.clone()
+        };
+        assert_eq!(
+            folder_after(msi("{1}", ""), "Example.Player"),
+            r"C:\Apps\Example Player"
+        );
+        assert_eq!(folder_after(msi("{1}", r"D:\Player"), "Example.Player"), r"D:\Player");
+        assert_eq!(folder_after(msi("{1}", ""), "Another.App"), "", "not the app at hand");
+        let setup = entry(Place::Machine64, "player", "Example Player");
+        assert_eq!(folder_after(setup, "Example.Player"), "", "no .msi");
     }
 
     #[test]

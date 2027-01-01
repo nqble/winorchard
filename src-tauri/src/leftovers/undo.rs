@@ -192,8 +192,14 @@ mod tests {
         let shortcut_to_a_file = folder.join("settings.json");
         let odd = item(Kind::Shortcut, shortcut_to_a_file.to_str().unwrap());
         assert_eq!(refused(odd, &guard), Some(Problem::Changed), "no shortcut");
-        let windows = item(Kind::RegistryKey, r"HKEY_CURRENT_USER\Software\Microsoft");
-        assert_eq!(refused(windows, &guard), Some(Problem::Changed));
+        // A made-up key with a name apps share, as Windows' own has: if the check ever fails, nothing real is lost.
+        let key = TestKey::new("shared name");
+        let shared = format!(r"{}\Microsoft", key.0);
+        let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        user.create_subkey(&shared).unwrap();
+        let named_like_windows = item(Kind::RegistryKey, &format!(r"HKEY_CURRENT_USER\{shared}"));
+        assert_eq!(refused(named_like_windows, &guard), Some(Problem::Changed));
+        assert!(registry::has_key(&shared));
         for kind in [Kind::Startup, Kind::AppPath] {
             let elsewhere = item(kind, r"HKEY_CURRENT_USER\Software\Example\Player");
             assert_eq!(refused(elsewhere, &guard), Some(Problem::Changed), "{kind:?}");

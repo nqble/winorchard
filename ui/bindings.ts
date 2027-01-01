@@ -274,7 +274,7 @@ async queue() : Promise<QueueView> {
 },
 /**
  * Updates or installs these apps after whatever is already waiting. `elevate`: one administrator prompt for several.
- * `shortcuts`: what the apps may add.
+ * `shortcuts`: what the apps may add. An app no list has shown is left out.
  */
 async addToQueue(packages: Package[], action: Action, elevate: boolean, shortcuts: Shortcuts) : Promise<void> {
     await TAURI_INVOKE("add_to_queue", { packages, action, elevate, shortcuts });

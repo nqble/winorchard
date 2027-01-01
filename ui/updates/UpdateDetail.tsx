@@ -177,7 +177,7 @@ function Link({ url, children }: { url: string | null | undefined; children: Com
   const parsed = new URL(url);
   const more = parsed.pathname.length > 1 || parsed.search ? '…' : '';
   return (
-    <button type="button" title={url} onClick={() => openUrl(url)} class="text-accent hover:underline">
+    <button type="button" title={url} onClick={() => openUrl(parsed.href)} class="text-accent hover:underline">
       {`${parsed.host}${more}`}
     </button>
   );
