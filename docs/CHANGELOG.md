@@ -3,6 +3,12 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
+## v1.3.1 — safer with administrator rights
+
+### 🛠 Improved
+
+- **Updating as administrator is safer.** WinOrchard first checks, in a folder only administrators can change, that the winget files it is about to use are Microsoft's own.
+
 ## v1.3.0 — ask why an update failed
 
 ### ✨ New

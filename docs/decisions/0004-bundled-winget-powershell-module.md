@@ -3,7 +3,8 @@
 **Decided:** 2026-12-22.
 
 WinOrchard bundles Microsoft's `Microsoft.WinGet.Client` PowerShell module (`src-tauri/resources/winget/`) and puts
-it first on `PSModulePath` for every PowerShell it starts, including the administrator helper.
+it first on `PSModulePath` for every PowerShell it starts. The administrator helper loads a copy instead, which it
+makes in a folder only administrators can open and checks for Microsoft's signatures (`elevated.rs`).
 
 **Why:** the module is not part of Windows or the App Installer package. Without it, a first launch on a clean PC
 failed every winget call with a raw `Import-Module` error, even though winget itself worked. Bundling it also keeps
