@@ -79,8 +79,9 @@ const LOAD_MODULE: &str = "\
       if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw \"winget's module has a link: $($f.Name)\"};\
       if($f.PSIsContainer -or $f.Extension -in '.txt','.xml'){continue};\
       $s=Get-AuthenticodeSignature -LiteralPath $f.FullName;\
-      if($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -cnotin $signers){\
-       throw \"winget's module has a file of unknown origin: $($f.Name)\"}};\
+      $by=if($s.SignerCertificate){$s.SignerCertificate.GetNameInfo('SimpleName',$false)};\
+      if($s.Status -ne 'Valid' -or $by -cnotin $signers){\
+       throw \"winget's module has a file of unknown origin: $($f.Name), signed by '$by' ($($s.StatusMessage))\"}};\
      Import-Module (Join-Path $copy 'Microsoft.WinGet.Client')};";
 
 /// How asking for administrator rights ended.
