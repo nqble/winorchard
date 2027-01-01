@@ -1,8 +1,8 @@
 //! What was removed and how to put it back: one file for each list, in `%LOCALAPPDATA%\WinOrchard\removed`. Every step is
 //! written down before it happens, so the file is true even if WinOrchard or the PC stops in the middle.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::Leftover;
 use super::registry::{Key, Value};
 use super::tasks::Task;
+use crate::app_info;
 
 /// About as long as Windows itself keeps things in the Recycle Bin.
 const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -55,7 +56,7 @@ impl Journal {
         self.steps.iter().map(|step| step.item.clone()).collect()
     }
 
-    /// Writes it to the disk itself, not only to Windows' memory: what follows can't be taken back without it.
+    /// `save_json` writes it to the disk itself: what follows can't be taken back without it.
     pub fn save(&self) -> io::Result<()> {
         if self.steps.is_empty() {
             return match fs::remove_file(&self.file) {
@@ -63,13 +64,7 @@ impl Journal {
                 _ => Ok(()),
             };
         }
-        fs::create_dir_all(self.file.parent().unwrap_or(Path::new(".")))?;
-        let new = self.file.with_extension("new");
-        let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec(&self.steps)?)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&new, &self.file)
+        app_info::save_json(&self.file, &self.steps)
     }
 }
 
@@ -95,6 +90,8 @@ pub fn delete_old(folder: &Path, shown: &[String]) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+
     use super::super::{Kind, Reason};
     use super::*;
 

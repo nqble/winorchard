@@ -12,6 +12,7 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 ### 🐛 Fixed
 
 - **The install folder of an app from an .msi file is left alone.** It could appear among the leftovers with a tick box.
+- **Undo survives a power cut.** The list that leads to it is written to the disk at once.
 
 ## v1.3.0 — ask why an update failed
 
