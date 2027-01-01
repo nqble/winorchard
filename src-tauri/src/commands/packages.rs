@@ -1,51 +1,69 @@
 //! Lists of updates and installed apps, search and details. winget calls take seconds, so each runs on a worker thread
 //! and the window stays responsive. The work itself is in `winget/`; sample mode (`sample.rs`) answers instead
-//! when it is on, and a sample app is never passed to winget. Updating and installing: `commands/queue.rs`.
+//! when it is on, and a sample app is never passed to winget. Updating and installing: `commands/queue.rs`, which
+//! takes only the apps these lists showed (`shown.rs`).
 
 use tauri::State;
 
 use crate::sample::{self, Sample};
+use crate::shown::Shown;
 use crate::winget::details::{self, Details};
 use crate::winget::{self, Package};
 
 /// Installed apps with a newer version.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_updates(sample: State<'_, Sample>) -> Result<Vec<Package>, String> {
-    if sample.active() {
-        return Ok(sample.updates());
-    }
-    on_worker(winget::list_updates).await?
+pub async fn list_updates(sample: State<'_, Sample>, shown: State<'_, Shown>) -> Result<Vec<Package>, String> {
+    let updates = if sample.active() {
+        sample.updates()
+    } else {
+        on_worker(winget::list_updates).await??
+    };
+    shown.remember(&updates);
+    Ok(updates)
 }
 
 /// The last list of updates, shown at once while `list_updates` checks again.
 #[tauri::command]
 #[specta::specta]
-pub fn cached_updates(sample: State<'_, Sample>) -> Vec<Package> {
-    if sample.active() {
-        return sample.updates();
-    }
-    winget::cache::load(&winget::cache::default_file())
+pub fn cached_updates(sample: State<'_, Sample>, shown: State<'_, Shown>) -> Vec<Package> {
+    let updates = if sample.active() {
+        sample.updates()
+    } else {
+        winget::cache::load(&winget::cache::default_file())
+    };
+    shown.remember(&updates);
+    updates
 }
 
 /// Every installed app as of the last check, for the Installed tab and for Discover to mark what is already installed.
 #[tauri::command]
 #[specta::specta]
-pub fn installed_apps(sample: State<'_, Sample>) -> Vec<Package> {
-    if sample.active() {
-        return sample.installed();
-    }
-    winget::cache::load(&winget::cache::installed_file())
+pub fn installed_apps(sample: State<'_, Sample>, shown: State<'_, Shown>) -> Vec<Package> {
+    let installed = if sample.active() {
+        sample.installed()
+    } else {
+        winget::cache::load(&winget::cache::installed_file())
+    };
+    shown.remember(&installed);
+    installed
 }
 
 /// Catalog search, best matches first.
 #[tauri::command]
 #[specta::specta]
-pub async fn search_packages(sample: State<'_, Sample>, query: String) -> Result<Vec<Package>, String> {
-    if sample.active() {
-        return Ok(sample::search(&query));
-    }
-    on_worker(move || winget::search(&query)).await?
+pub async fn search_packages(
+    sample: State<'_, Sample>,
+    shown: State<'_, Shown>,
+    query: String,
+) -> Result<Vec<Package>, String> {
+    let found = if sample.active() {
+        sample::search(&query)
+    } else {
+        on_worker(move || winget::search(&query)).await??
+    };
+    shown.remember(&found);
+    Ok(found)
 }
 
 /// Publisher, links and description from the app's catalog entry; `None` when winget has no entry.

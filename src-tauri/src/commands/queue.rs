@@ -9,6 +9,7 @@ use crate::queue::pending::{self, PendingApp};
 use crate::queue::{Queue, QueueView};
 use crate::sample::Sample;
 use crate::shortcuts::Shortcuts;
+use crate::shown::Shown;
 use crate::winget::{Action, Package};
 
 /// The queue as it is now, for a window that just opened.
@@ -19,18 +20,19 @@ pub fn queue(queue: State<'_, Arc<Queue>>) -> QueueView {
 }
 
 /// Updates or installs these apps after whatever is already waiting. `elevate`: one administrator prompt for several.
-/// `shortcuts`: what the apps may add.
+/// `shortcuts`: what the apps may add. An app no list has shown is left out.
 #[tauri::command]
 #[specta::specta]
 pub fn add_to_queue(
     app: AppHandle,
     queue: State<'_, Arc<Queue>>,
+    shown: State<'_, Shown>,
     packages: Vec<Package>,
     action: Action,
     elevate: bool,
     shortcuts: Shortcuts,
 ) {
-    queue.add(&app, packages, action, elevate, shortcuts);
+    queue.add(&app, shown.only(packages), action, elevate, shortcuts);
 }
 
 /// Takes out an app that is still waiting; a running one is never cut off.

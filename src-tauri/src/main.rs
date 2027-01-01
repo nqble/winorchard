@@ -21,6 +21,7 @@ mod problem_report;
 mod queue;
 mod sample;
 mod shortcuts;
+mod shown;
 mod single_instance;
 mod topgrade;
 mod uninstall;
@@ -60,6 +61,7 @@ fn main() {
         .manage(std::sync::Arc::new(topgrade::logs::ToolLogs::default()))
         .manage(std::sync::Arc::new(leftovers::lists::Leftovers::default()))
         .manage(sample::Sample::default())
+        .manage(shown::Shown::default())
         .manage(background::Background::default())
         .on_window_event(background::on_window_event)
         .invoke_handler(commands.invoke_handler())
