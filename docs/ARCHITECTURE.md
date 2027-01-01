@@ -108,6 +108,7 @@ next to the executable as `winget/`; `powershell.rs` hands that folder to the sc
 `PSModulePath` before importing the module. The administrator helper in `elevated.rs` doesn't trust that folder,
 which any program of the account can change: it copies the module into `Program Files\WinOrchard helper`, in a
 folder only administrators can open, checks there who signed each file, loads the copy, and deletes it when it ends.
+A refused file is named in the log.
 
 ## Window: `ui/`
 

@@ -58,7 +58,7 @@ impl Admin {
         match start {
             Start::Ready(helper) => self.helper = Some(helper),
             Start::Declined => return true,
-            Start::Failed(reason) => debug::log(&format!("No administrator helper: {reason}")),
+            Start::Failed(reason) => debug::problem(&format!("No administrator helper: {reason}")),
         }
         false
     }
