@@ -9,6 +9,10 @@ see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
 - **Updating as administrator is safer.** WinOrchard first checks, in a folder only administrators can change, that the winget files it is about to use are Microsoft's own.
 
+### 🐛 Fixed
+
+- **The install folder of an app from an .msi file is left alone.** It could appear among the leftovers with a tick box.
+
 ## v1.3.0 — ask why an update failed
 
 ### ✨ New

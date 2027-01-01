@@ -2,10 +2,12 @@
 //! uninstalled, where it lies and for whom it was installed. Nothing here changes the registry. Used by `mod.rs`,
 //! `in_use.rs` and `per_user.rs`.
 
+use std::path::{Path, PathBuf};
+
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
-use crate::in_use::{is_gone, program_in};
+use crate::in_use::{folders_named_by, is_gone, is_in, program_in};
 use crate::leftovers::names;
 use crate::per_user;
 
@@ -144,6 +146,38 @@ fn packed(product: &str) -> Option<String> {
     Some(packed)
 }
 
+/// The folder of an .msi app's program, which its entry rarely names. Windows Installer keeps the place of every file
+/// it installed, for every account, and forgets it with the uninstall: ask before. It looks through all of them, which
+/// takes a few seconds, so this is only for the app at hand.
+pub fn msi_program_folder(product: &str) -> Option<PathBuf> {
+    const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Installer\UserData";
+    let product = packed(product)?;
+    let accounts = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(INSTALLED).ok()?;
+    let mut files = Vec::new();
+    for account in accounts.enum_keys().flatten() {
+        let Ok(parts) = accounts.open_subkey(format!(r"{account}\Components")) else {
+            continue;
+        };
+        for part in parts.enum_keys().flatten() {
+            let file = parts
+                .open_subkey(part)
+                .and_then(|part| part.get_value::<String, _>(&product));
+            files.extend(file);
+        }
+    }
+    program_folder(&files)
+}
+
+/// Of the folders with a program, the one with most of the app's files in or below it: a helper program may lie
+/// elsewhere. Not one of Windows'. Windows Installer writes `C:\?Folder\file` for a file that other apps use too.
+fn program_folder(files: &[String]) -> Option<PathBuf> {
+    let files: Vec<String> = files.iter().map(|file| file.replacen(r":\?", r":\", 1)).collect();
+    let programs = files.iter().filter(|file| file.to_ascii_lowercase().ends_with(".exe"));
+    let folders = programs.flat_map(|file| folders_named_by("", &[file]));
+    let files_in = |folder: &PathBuf| files.iter().filter(|file| is_in(Path::new(file), folder)).count();
+    folders.max_by_key(files_in)
+}
+
 /// The entry of an app winget lists. An app outside the catalog has its place and key in the id, a Store app has no
 /// entry. For the others only the name is left: `None` unless exactly one entry fits, or one of several fits exactly.
 pub fn of_app<'a>(entries: &'a [Entry], id: &str, name: &str) -> Option<&'a Entry> {
@@ -193,6 +227,37 @@ pub mod tests {
             own_account: place == Place::User,
             no_remove: false,
         }
+    }
+
+    /// An .msi's entry alone doesn't say that a folder with the app's name is where the app lies.
+    #[test]
+    fn an_msi_apps_folder_is_the_one_with_most_of_its_files() {
+        let files = [
+            r"02:\Software\Example\Player",
+            r"C:\?Windows\System32\example.exe",
+            r"C:\Users\Me\AppData\Roaming\Example Player\settings.json",
+            r"C:\Users\Me\AppData\Roaming\Example\updater.exe",
+            r"C:\Users\Me\AppData\Local\Programs\Example Player\tools\helper.exe",
+            r"C:\Users\Me\AppData\Local\Programs\Example Player\Example Player.exe",
+            r"C:\Users\Me\AppData\Local\Programs\Example Player\player.dll",
+        ]
+        .map(String::from);
+        let folder = PathBuf::from(r"C:\Users\Me\AppData\Local\Programs\Example Player");
+        assert_eq!(
+            program_folder(&files),
+            Some(folder),
+            "not the updater's, nearer the drive"
+        );
+        assert_eq!(
+            program_folder(&files[..3]),
+            None,
+            "a key, a part of Windows and a settings file"
+        );
+        assert_eq!(
+            msi_program_folder("{7A1B9F3E-5C2D-4E8A-9B6F-0D3C2E1A4F5B}"),
+            None,
+            "no such app"
+        );
     }
 
     #[test]
