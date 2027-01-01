@@ -1,11 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the main window may do. The window draws its own title bar, so it may move, minimize, maximize and close itself.",
+  "description": "What the main window may do. The window draws its own title bar, so it may move, minimize, maximize and close itself. It may open web addresses in the browser, and nothing else.",
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+    },
     "updater:allow-check",
     "updater:allow-download",
     "updater:allow-install",
