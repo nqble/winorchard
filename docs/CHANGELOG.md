@@ -3,6 +3,12 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
+## v1.3.2 — an even blur
+
+### 🐛 Fixed
+
+- **The page behind the release notes is blurred evenly.** Headings and list text stayed sharp before.
+
 ## v1.3.1 — safer with administrator rights
 
 ### 🛠 Improved

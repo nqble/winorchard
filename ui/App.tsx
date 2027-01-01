@@ -147,7 +147,9 @@ export function App() {
         onSettings={() => setSettingsOpen((open) => !open)}
       />
       {notesOpen && <ReleaseNotes notes={notes} language={preferences.language} />}
-      <div class="flex min-h-0 grow flex-col" inert={notesOpen}>
+      {/* Blurred itself, not through the dialog's backdrop: that lays a blurred copy over the page, and where the page
+          is see-through (Mica) the sharp text stays visible under it. */}
+      <div class={`flex min-h-0 grow flex-col ${notesOpen ? 'motion-blur blur-behind' : ''}`} inert={notesOpen}>
         <p class="hidden px-4 py-1 text-xs text-caution [[data-sample-mode=true]_&]:block">
           {t('Sample data is on. Changes are simulated.')}
         </p>
