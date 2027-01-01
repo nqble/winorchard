@@ -37,4 +37,6 @@ panic = "abort"
 strip = true
 
 [dev-dependencies]
+# An app without a window, so a test can call the commands themselves.
+tauri = { version = "2", features = ["test"] }
 tempfile = "3.27.0"

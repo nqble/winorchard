@@ -220,7 +220,8 @@ fn wait_until_ready(listener: Listener, process: ProcessHandle, allowed: HashSet
     }
     let greeting = listener.into_line().and_then(|mut line| Ok((line.receive()?, line)));
     let (is_admin, line) = match greeting {
-        Ok(greeting) => greeting,
+        Ok((answer, line)) if ["True", "False"].contains(&answer.as_str()) => (answer, line),
+        Ok((why_not, _)) => return Start::Failed(why_not),
         Err(error) => return Start::Failed(error.to_string()),
     };
     let seconds = started.elapsed().as_secs_f64();
@@ -300,21 +301,23 @@ fn delete_script(files: &[PathBuf]) -> String {
 /// The helper's script. Data (the allow-list, the pipe's name, the bundled modules folder) goes in as base64 and is
 /// decoded inside the script, so nothing in an app's id can change what the script does. Without bundled modules (a
 /// bare `cargo run`) winget's module has to be one of PowerShell's own. It first says whether it has
-/// administrator rights, then answers each id with one line. `Anonymous`: WinOrchard's end of the pipe can't borrow
-/// the helper's rights. `$allowed` without `@( )`: in Windows' own PowerShell that would make the whole list one app.
+/// administrator rights, then answers each id with one line. If winget's module didn't load, it says why instead and
+/// stays until WinOrchard has read that. `Anonymous`: WinOrchard's end of the pipe can't borrow the helper's rights.
+/// `$allowed` without `@( )`: in Windows' own PowerShell that would make the whole list one app.
 fn helper_script(allowed: &[Allowed], pipe: &str, modules: Option<&Path>) -> String {
     let encode = |text: &str| BASE64.encode(text.as_bytes());
     let allowed_json = serde_json::to_string(allowed).unwrap_or_default();
     let modules = modules.map(|path| encode(&path.to_string_lossy())).unwrap_or_default();
     format!(
         "$ErrorActionPreference='Stop';function D($s){{[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))}};\
-         $modules=D '{modules}';{LOAD_MODULE}{update_app}\
+         $modules=D '{modules}';$failed=$null;try{{{LOAD_MODULE}}}catch{{$failed=\"$_\" -replace '\\s+',' '}};{update_app}\
          $allowed=ConvertFrom-Json (D '{allowed}');\
          $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(D '{pipe}'),[IO.Pipes.PipeDirection]::InOut,\
           [IO.Pipes.PipeOptions]::None,[Security.Principal.TokenImpersonationLevel]::Anonymous);\
          $pipe.Connect({CONNECT_TIMEOUT_MS});$utf8=[Text.UTF8Encoding]::new($false);\
          $in=[IO.StreamReader]::new($pipe,$utf8);$answer=[IO.StreamWriter]::new($pipe,$utf8);\
          $answer.AutoFlush=$true;$answer.NewLine=\"`n\";\
+         if($null -ne $failed){{$answer.WriteLine($failed);$null=$in.ReadLine();exit 1}};\
          $answer.WriteLine(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator));\
          while($null -ne ($id=$in.ReadLine())){{\
           $out=[ordered]@{{Status='Refused';Reboot=$false;Message='Not in this batch';Code='';Exit=0}};\
@@ -407,6 +410,7 @@ impl Helper {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::windows::io::IntoRawHandle;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
@@ -595,13 +599,19 @@ mod tests {
         );
     }
 
-    /// The module-loading part of the helper in `program`, with a folder of this test in place of Program Files (no
-    /// administrator rights here) and everyone let into the copy, so the test can look at it. Prints the module's folder.
-    fn load_module(program: &Path, modules: &Path, root: &Path, load: &str) -> std::process::Output {
-        let load = load
+    /// `script` with the folder `TEST_ROOT` in place of Program Files (no administrator rights here) and everyone let into
+    /// the copy, so a test can look at it.
+    fn in_test_folder(script: &str) -> String {
+        let script = script
             .replace("[Environment]::GetFolderPath('ProgramFiles')", "$env:TEST_ROOT")
             .replace("(A;OICI;FA;;;SY)", "(A;OICI;FA;;;SY)(A;OICI;FA;;;WD)");
-        assert!(load.contains("$env:TEST_ROOT") && load.contains(";;;WD)"));
+        assert!(script.contains("$env:TEST_ROOT") && script.contains(";;;WD)"));
+        script
+    }
+
+    /// The module-loading part of the helper in `program`. Prints the module's folder.
+    fn load_module(program: &Path, modules: &Path, root: &Path, load: &str) -> std::process::Output {
+        let load = in_test_folder(load);
         let script = format!(
             "{OWN_MODULES_ONLY}$ErrorActionPreference='Stop';$modules=$env:TEST_MODULES;{load}\
              (Get-Command Update-WinGetPackage).Module.ModuleBase"
@@ -693,6 +703,35 @@ mod tests {
             assert!(!loaded.status.success(), "{}", program.display());
             assert!(errors.contains("unknown origin"), "{}: {errors}", program.display());
             assert!(!ran.exists(), "{}", program.display());
+            assert!(is_cleaned_up(root.path()), "{}", program.display());
+        }
+    }
+
+    /// Otherwise the log only says that the helper didn't start: nobody sees the error in its hidden window.
+    #[test]
+    fn a_refused_module_is_named_in_both_powershells() {
+        let made_up = tempfile::tempdir().unwrap();
+        let module = made_up.path().join("Microsoft.WinGet.Client");
+        fs::create_dir(&module).unwrap();
+        fs::write(module.join("Microsoft.WinGet.Client.psm1"), "").unwrap();
+        for program in [powershell::executable(), PathBuf::from("powershell.exe")] {
+            let root = tempfile::tempdir().unwrap();
+            let name = unique_name();
+            let listener = Listener::new(&name).unwrap();
+            let script = in_test_folder(&helper_script(&[], &name, Some(made_up.path())));
+            let script = format!("{OWN_MODULES_ONLY}{script}");
+            let helper = Command::new(&program)
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .env("TEST_ROOT", root.path())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .unwrap();
+            let process = ProcessHandle(helper.into_raw_handle());
+            let Start::Failed(reason) = wait_until_ready(listener, process, HashSet::new()) else {
+                panic!("{} took the module", program.display());
+            };
+            let named = reason.contains("unknown origin: Microsoft.WinGet.Client.psm1");
+            assert!(named, "{}: {reason}", program.display());
             assert!(is_cleaned_up(root.path()), "{}", program.display());
         }
     }
