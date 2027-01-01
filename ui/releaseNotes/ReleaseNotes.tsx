@@ -1,5 +1,5 @@
 /**
- * "What's new": a release's notes over the dimmed, blurred page, like WinUI's ContentDialog. It starts below the
+ * "What's new": a release's notes over the dimmed page, which App.tsx blurs, like WinUI's ContentDialog. It starts below the
  * title bar, so the window can still be moved, minimized, maximized and closed. `useReleaseNotes.ts` decides when.
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -72,7 +72,7 @@ export function ReleaseNotes({ notes, language }: Props) {
   }
 
   return (
-    <div class="motion-fade fixed inset-x-0 top-8 bottom-0 z-10 flex items-center justify-center bg-scrim p-6 backdrop-blur-behind">
+    <div class="motion-fade fixed inset-x-0 top-8 bottom-0 z-10 flex items-center justify-center bg-scrim p-6">
       <div
         ref={dialog}
         role="dialog"

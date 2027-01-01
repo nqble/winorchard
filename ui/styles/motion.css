@@ -1,7 +1,8 @@
 /*
  * The window's animations, modeled on what WinUI's controls do by themselves: colors fade on hover and press, the
  * selection marker grows in, switches slide, and new content rises into place. Only `transform` and `opacity` move
- * things, and nothing runs while the app is idle. Rows that close a gap in a list are in motion/useListMotion.ts.
+ * things (a dialog also blurs the page), and nothing runs while the app is idle. Rows that close a gap in a list are in
+ * motion/useListMotion.ts.
  */
 :root {
   /* WinUI's ControlFasterAnimationDuration, ControlFastAnimationDuration and ControlNormalAnimationDuration */
@@ -52,6 +53,16 @@ select {
 @keyframes motion-fade {
   from {
     opacity: 0;
+  }
+}
+
+/* The page behind a dialog, together with what dims it. */
+.motion-blur {
+  animation: motion-blur var(--motion-normal) linear;
+}
+@keyframes motion-blur {
+  from {
+    filter: blur(0);
   }
 }
 
