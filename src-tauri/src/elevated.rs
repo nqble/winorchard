@@ -55,7 +55,8 @@ const OWN_MODULES_ONLY: &str = "$env:PSModulePath=$PSHOME+'\\Modules;'+\
 /// Loads winget's module for the helper. The bundled module lies in WinOrchard's own folder, which any program of the
 /// account can change, so the helper takes a copy into a new folder that only administrators can open, and loads that
 /// copy only if every file in it that PowerShell could run was signed by one of `$signers` (those of
-/// `resources/winget`; a test checks them). Nobody else may read the copy either: a link in the bundled folder could
+/// `resources/winget`; a test checks them; "Microsoft Windows" is what a PC answers when its own Windows lists the same
+/// file, as Windows Server does for Newtonsoft's).Nobody else may read the copy either: a link in the bundled folder could
 /// have files of the administrator copied into it. A second PowerShell deletes the copy once the helper has ended; it
 /// is a new process, so it sets its own module folders. The next helper deletes what a stopped one left.
 /// This stops a program without administrator rights when another account answers Windows' prompt. A program of the
@@ -63,7 +64,8 @@ const OWN_MODULES_ONLY: &str = "$env:PSModulePath=$PSHOME+'\\Modules;'+\
 /// shortcut: that also takes the copy of a helper another account is running right now, whose update then fails;
 /// give each helper a lock on its copy if two accounts ever update as administrator at the same moment.
 const LOAD_MODULE: &str = "\
-    $signers='Microsoft Corporation','Microsoft 3rd Party Application Component','Json.NET (.NET Foundation)';\
+    $signers='Microsoft Corporation','Microsoft 3rd Party Application Component','Json.NET (.NET Foundation)',\
+     'Microsoft Windows';\
     if(-not $modules){Import-Module Microsoft.WinGet.Client}else{\
      $root=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WinOrchard helper';\
      Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue;\
