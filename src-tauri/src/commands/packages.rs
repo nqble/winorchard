@@ -82,3 +82,37 @@ pub async fn on_worker<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'sta
         .await
         .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use tauri::{Manager, async_runtime, test};
+
+    use super::*;
+
+    /// A list that forgets this can't be used: the queue leaves out every app the person picks from it.
+    #[test]
+    fn every_list_remembers_the_apps_it_showed() {
+        type List = fn(State<Sample>, State<Shown>) -> Vec<Package>;
+        let lists: [(&str, List); 4] = [
+            ("list_updates", |sample, shown| {
+                async_runtime::block_on(list_updates(sample, shown)).unwrap()
+            }),
+            ("cached_updates", cached_updates),
+            ("installed_apps", installed_apps),
+            ("search_packages", |sample, shown| {
+                async_runtime::block_on(search_packages(sample, shown, "sample".into())).unwrap()
+            }),
+        ];
+        for (name, list) in lists {
+            // A new app each time, or one list could remember for another.
+            let app = test::mock_app();
+            app.manage(Sample::default());
+            app.manage(Shown::default());
+            app.state::<Sample>().configure(true, false);
+            let listed = list(app.state(), app.state());
+            assert!(!listed.is_empty(), "{name}");
+            let taken = app.state::<Shown>().only(listed.clone());
+            assert_eq!(taken.len(), listed.len(), "{name}");
+        }
+    }
+}
