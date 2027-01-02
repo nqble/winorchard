@@ -19,13 +19,13 @@ const keys = {
 };
 
 /**
- * At startup: show the last known list at once (from the cache Rust keeps) and check winget behind it, so the
- * window never sits empty for the ~5 seconds a winget check takes.
+ * When the window opens: show the last known list at once (from the cache Rust keeps) and, with `check`, ask winget
+ * behind it, so the window never sits empty for the ~5 seconds that takes.
  */
-export async function showCachedUpdates(checkOnLaunch: boolean): Promise<void> {
+export async function showCachedUpdates(check: boolean): Promise<void> {
   const cached = await commands.cachedUpdates().catch(() => []);
   if (queryClient.getQueryData(keys.updates) === undefined) queryClient.setQueryData(keys.updates, cached);
-  if (!checkOnLaunch) return;
+  if (!check) return;
   void queryClient
     .fetchQuery({ queryKey: keys.updates, queryFn: api.listUpdates, staleTime: 0 })
     .catch(() => undefined);

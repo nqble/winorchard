@@ -8,12 +8,14 @@ pub mod details;
 pub mod errors;
 pub mod installer_log;
 pub mod installer_reason;
+pub mod last_check;
 pub mod parts;
 pub mod rank;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use self::last_check::LAST_CHECK;
 use crate::uninstall::entries::{self, Entry};
 use crate::{debug, powershell, uninstall};
 
@@ -88,6 +90,7 @@ struct Row {
 /// Installed apps that have a newer version, sorted by name. The same winget call lists every installed app, which is
 /// kept too (`cache::installed_file`), for the Installed tab and so Discover can mark what is already installed.
 pub fn list_updates() -> Result<Vec<Package>, String> {
+    LAST_CHECK.forget();
     let script = format!("{PRELUDE}{LIST_INSTALLED}");
     let installed = debug::timed(
         "winget installed apps",
@@ -103,6 +106,7 @@ pub fn list_updates() -> Result<Vec<Package>, String> {
     debug::log(&format!("winget updates: {} found", updates.len()));
     cache::save(&cache::default_file(), &updates);
     cache::save(&cache::installed_file(), &installed);
+    LAST_CHECK.note();
     Ok(updates)
 }
 

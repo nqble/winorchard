@@ -22,6 +22,7 @@ use crate::leftovers::{self, Stayed, lists::Leftovers};
 use crate::sample::{self, Sample};
 use crate::shortcuts::{Before, Shortcuts};
 use crate::topgrade::{self, logs::ToolLogs};
+use crate::winget::last_check::LAST_CHECK;
 use crate::winget::{self, Action, Outcome, Package, cache, errors, installer_log, installer_reason};
 use crate::{debug, elevated, icons, in_use};
 use admin::Admin;
@@ -366,6 +367,7 @@ fn name_what_uses_it(pkg: &Package, outcome: &mut Outcome) {
 
 /// Keeps the saved lists right until winget is asked again, which takes a while and can fail.
 fn remember(item: &QueueItem) {
+    LAST_CHECK.forget();
     let (updates, installed) = (cache::default_file(), cache::installed_file());
     match item.action {
         Action::Update => cache::remember_updated(&updates, &installed, &item.pkg),

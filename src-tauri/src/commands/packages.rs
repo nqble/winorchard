@@ -8,6 +8,7 @@ use tauri::State;
 use crate::sample::{self, Sample};
 use crate::shown::Shown;
 use crate::winget::details::{self, Details};
+use crate::winget::last_check::LAST_CHECK;
 use crate::winget::{self, Package};
 
 /// Installed apps with a newer version.
@@ -34,6 +35,13 @@ pub fn cached_updates(sample: State<'_, Sample>, shown: State<'_, Shown>) -> Vec
     };
     shown.remember(&updates);
     updates
+}
+
+/// Whether the saved list is minutes old, so a window that opens again can do without `list_updates`.
+#[tauri::command]
+#[specta::specta]
+pub fn checked_recently() -> bool {
+    LAST_CHECK.is_recent()
 }
 
 /// Every installed app as of the last check, for the Installed tab and for Discover to mark what is already installed.

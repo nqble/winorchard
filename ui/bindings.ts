@@ -23,6 +23,12 @@ async cachedUpdates() : Promise<Package[]> {
     return await TAURI_INVOKE("cached_updates");
 },
 /**
+ * Whether the saved list is minutes old, so a window that opens again can do without `list_updates`.
+ */
+async checkedRecently() : Promise<boolean> {
+    return await TAURI_INVOKE("checked_recently");
+},
+/**
  * Every installed app as of the last check, for the Installed tab and for Discover to mark what is already installed.
  */
 async installedApps() : Promise<Package[]> {
