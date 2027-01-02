@@ -4,37 +4,105 @@
 //! finding. Returned as PNGs (base64), keyed by lower-case winget id, and kept in `icon_cache.rs`. The command is in `commands/icons.rs`.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::icon_cache::{self, IconCache};
 use crate::{debug, powershell};
 
-const ICON_SCRIPT: &str = include_str!("icons.ps1");
+pub const ICON_SCRIPT: &str = include_str!("icons.ps1");
 
 type Icons = BTreeMap<String, String>;
 
-/// The icons found so far, read from disk on first use. A window that opens shows these at once.
-static FOUND: Mutex<Option<IconCache>> = Mutex::new(None);
+static ICONS: LazyLock<Finder> = LazyLock::new(|| Finder::new(icon_cache::default_file()));
 
 /// `names` maps winget id to app name (the name finds the app in Windows). Apps without an icon are left out.
 pub fn find(names: &BTreeMap<String, String>) -> Result<Icons, String> {
-    let unknown = with_found(|found| not_known(names, found));
-    if !unknown.is_empty() {
-        let new = look_up(&unknown)?;
-        debug::log(&format!("App icons: {} resolved", new.len()));
-        with_found(|found| remember(found, &unknown, new));
-    }
-    Ok(with_found(|found| only(names, found)))
+    ICONS.find(names, look_up)
 }
 
 /// After an app was updated or installed: its icon may be a new one.
 pub fn forget(id: &str) {
-    with_found(|found| {
-        if found.remove(id) {
-            found.save(&icon_cache::default_file());
+    ICONS.forget(id);
+}
+
+/// Once the window is gone nobody needs them, and in the notification area every megabyte counts (`background.rs`).
+pub fn free_memory() {
+    ICONS.free_memory();
+}
+
+/// The app has one, `ICONS`; each test makes its own.
+struct Finder {
+    file: PathBuf,
+    /// The icons found so far, read from `file` when needed. A window that opens shows these at once.
+    found: Mutex<Option<IconCache>>,
+    /// Held during a lookup, which takes seconds and 300 MB: a list that asks meanwhile waits and then finds most
+    /// icons there.
+    looking: Mutex<()>,
+}
+
+impl Finder {
+    fn new(file: PathBuf) -> Self {
+        Finder {
+            file,
+            found: Mutex::new(None),
+            looking: Mutex::new(()),
         }
-    });
+    }
+
+    fn find(
+        &self,
+        names: &BTreeMap<String, String>,
+        look_up: impl Fn(&BTreeMap<String, String>) -> Result<Icons, String>,
+    ) -> Result<Icons, String> {
+        let unknown = || self.with_found(|found| not_known(names, found));
+        if !unknown().is_empty() {
+            let _one_at_a_time = self.looking.lock().unwrap_or_else(PoisonError::into_inner);
+            // Asked again: the lookup it waited for may have found them.
+            let unknown = unknown();
+            if !unknown.is_empty() {
+                let new = look_up(&unknown)?;
+                debug::log(&format!("App icons: {} resolved", new.len()));
+                self.with_found(|found| self.remember(found, &unknown, new));
+            }
+        }
+        Ok(self.with_found(|found| only(names, found)))
+    }
+
+    fn free_memory(&self) {
+        *self.lock() = None;
+    }
+
+    fn forget(&self, id: &str) {
+        self.with_found(|found| {
+            if found.remove(id) {
+                found.save(&self.file);
+            }
+        });
+    }
+
+    fn remember(&self, found: &mut IconCache, asked: &BTreeMap<String, String>, new: Icons) {
+        let now = since_1970();
+        for id in asked.keys().filter(|id| !new.contains_key(&id.to_lowercase())) {
+            found.add_missing(id, now);
+        }
+        for (id, png) in new {
+            found.add(&id, png, now);
+        }
+        found.save(&self.file);
+    }
+
+    fn with_found<T>(&self, use_it: impl FnOnce(&mut IconCache) -> T) -> T {
+        use_it(
+            self.lock()
+                .get_or_insert_with(|| IconCache::load(&self.file, since_1970())),
+        )
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<IconCache>> {
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 fn look_up(names: &BTreeMap<String, String>) -> Result<Icons, String> {
@@ -45,22 +113,6 @@ fn look_up(names: &BTreeMap<String, String>) -> Result<Icons, String> {
         |_| "read".into(),
     )?;
     by_lowercase_id(&json)
-}
-
-fn remember(found: &mut IconCache, asked: &BTreeMap<String, String>, new: Icons) {
-    let now = since_1970();
-    for id in asked.keys().filter(|id| !new.contains_key(&id.to_lowercase())) {
-        found.add_missing(id, now);
-    }
-    for (id, png) in new {
-        found.add(&id, png, now);
-    }
-    found.save(&icon_cache::default_file());
-}
-
-fn with_found<T>(use_it: impl FnOnce(&mut IconCache) -> T) -> T {
-    let mut found: MutexGuard<Option<IconCache>> = FOUND.lock().unwrap_or_else(|error| error.into_inner());
-    use_it(found.get_or_insert_with(|| IconCache::load(&icon_cache::default_file(), since_1970())))
 }
 
 fn since_1970() -> Duration {
@@ -91,6 +143,9 @@ fn by_lowercase_id(json: &str) -> Result<Icons, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::thread;
+
     use super::*;
 
     fn names(ids: &[&str]) -> BTreeMap<String, String> {
@@ -116,6 +171,38 @@ mod tests {
         let wanted = names(&["7zip.7zip", "Zoom.Zoom"]);
         assert_eq!(not_known(&wanted, &known), names(&["Zoom.Zoom"]));
         assert_eq!(only(&wanted, &known).len(), 1);
+    }
+
+    #[test]
+    fn freed_icons_come_back_from_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let finder = Finder::new(folder.path().join("icons-cache.json"));
+        let wanted = names(&["7zip.7zip"]);
+        let first = |_: &BTreeMap<String, String>| Ok(Icons::from([("7zip.7zip".into(), "AAA".into())]));
+        finder.find(&wanted, first).unwrap();
+        finder.free_memory();
+        assert!(finder.lock().is_none());
+        let again = finder.find(&wanted, |_| panic!("looked up again")).unwrap();
+        assert_eq!(again["7zip.7zip"], "AAA");
+    }
+
+    /// A list that changes while its icons are looked up asks again at once.
+    #[test]
+    fn two_lists_at_once_look_an_icon_up_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let finder = Finder::new(folder.path().join("icons-cache.json"));
+        let lookups = AtomicUsize::new(0);
+        let slow_look_up = |asked: &BTreeMap<String, String>| {
+            lookups.fetch_add(1, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(200));
+            Ok(asked.keys().map(|id| (id.to_lowercase(), "AAA".to_string())).collect())
+        };
+        thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| assert_eq!(finder.find(&names(&["7zip.7zip"]), slow_look_up).unwrap().len(), 1));
+            }
+        });
+        assert_eq!(lookups.load(Ordering::SeqCst), 1);
     }
 
     /// Runs the real script. Windows PowerShell has no uninstall entry, and the same name in every language.

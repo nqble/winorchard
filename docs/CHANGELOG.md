@@ -3,7 +3,11 @@
 Every release, newest first. An entry becomes the release's notes on GitHub, and the app shows them after the update:
 see [RELEASING.md](RELEASING.md#release-notes) for the format.
 
-## v1.3.2 — an even blur
+## v1.3.2 — less waiting
+
+### 🛠 Improved
+
+- **App icons are kept when WinOrchard updates itself.** They were all read again each time, which took up to 15 seconds.
 
 ### 🐛 Fixed
 
