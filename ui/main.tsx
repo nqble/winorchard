@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from 'preact';
 import { queryClient, showCachedUpdates } from './api/queries';
 import { App } from './App';
+import { commands } from './bindings';
 import { QueueProvider } from './queue/useQueue';
 import { initDeveloperMode } from './settings/Developer';
 import { readPreferences } from './settings/preferences';
@@ -33,7 +34,7 @@ setTimeout(() => {
   async function loadUpdates() {
     const preferences = readPreferences();
     await initDeveloperMode(preferences.developerMode).catch(() => undefined);
-    await showCachedUpdates(preferences.checkOnLaunch);
+    await showCachedUpdates(preferences.checkOnLaunch && !(await commands.checkedRecently()));
   }
   void loadUpdates();
 });

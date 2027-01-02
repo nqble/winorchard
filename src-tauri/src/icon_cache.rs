@@ -1,16 +1,17 @@
 //! App icons kept on disk (`icons-cache.json` in the data folder), so finding them again doesn't cost a PowerShell run
 //! at every start. `icons.rs` fills and reads it. An icon is looked up again after WinOrchard updated its app, after
-//! `MAX_AGE` (the app may have updated itself), and after WinOrchard's own update (it may draw icons differently). Apps
+//! `MAX_AGE` (the app may have updated itself), and when `icons.ps1` changed (it may draw icons differently). Apps
 //! Windows has no icon for are kept too: with even one of them in a list, every list would wait for PowerShell.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{app_info, debug};
+use crate::{app_info, debug, icons};
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_AGE: Duration = DAY.saturating_mul(30);
@@ -22,8 +23,9 @@ pub fn default_file() -> PathBuf {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct IconCache {
-    /// The WinOrchard that found the icons.
-    app_version: String,
+    /// Which `icons.ps1` found the icons (`script_mark`). Not WinOrchard's version: few updates change the script, and
+    /// finding every icon again takes up to 15 seconds.
+    script: u64,
     /// By lower-case winget id.
     icons: BTreeMap<String, SavedIcon>,
     /// Lower-case winget ids of apps without an icon, and when that was found, since 1970.
@@ -39,6 +41,12 @@ struct SavedIcon {
     found: Duration,
 }
 
+fn script_mark() -> u64 {
+    let mut hasher = DefaultHasher::new();
+    icons::ICON_SCRIPT.hash(&mut hasher);
+    hasher.finish()
+}
+
 impl IconCache {
     /// `now` is the time since 1970. Empty when there's no file yet, or it can't be read or used any more.
     pub fn load(file: &Path, now: Duration) -> Self {
@@ -46,7 +54,7 @@ impl IconCache {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
-        if cache.app_version != app_info::VERSION {
+        if cache.script != script_mark() {
             cache.icons.clear();
             cache.missing.clear();
         }
@@ -58,7 +66,7 @@ impl IconCache {
     }
 
     pub fn save(&mut self, file: &Path) {
-        self.app_version = app_info::VERSION.into();
+        self.script = script_mark();
         let written = fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
             .and_then(|_| fs::write(file, serde_json::to_string(self).unwrap_or_default()));
         if let Err(error) = written {
@@ -116,12 +124,20 @@ mod tests {
     }
 
     #[test]
-    fn icons_of_another_winorchard_version_are_not_used() {
+    fn icons_of_another_script_are_not_used() {
         let folder = tempfile::tempdir().unwrap();
         let file = saved(folder.path());
-        let other = fs::read_to_string(&file).unwrap().replace(app_info::VERSION, "0.0.1");
-        fs::write(&file, other).unwrap();
+        let mut other: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        other["script"] = 1.into();
+        fs::write(&file, other.to_string()).unwrap();
         assert_eq!(IconCache::load(&file, NOW).get("OBSProject.OBSStudio"), None);
+    }
+
+    #[test]
+    fn a_new_winorchard_keeps_the_icons() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = fs::read_to_string(saved(folder.path())).unwrap();
+        assert!(!text.contains(app_info::VERSION), "{text}");
     }
 
     #[test]

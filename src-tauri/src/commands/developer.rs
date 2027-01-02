@@ -60,6 +60,7 @@ pub fn developer_open_log(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub fn developer_clear_cache() -> Result<(), String> {
+    winget::last_check::LAST_CHECK.forget();
     for file in [winget::cache::default_file(), winget::cache::installed_file()] {
         match std::fs::remove_file(file) {
             Ok(()) => {}

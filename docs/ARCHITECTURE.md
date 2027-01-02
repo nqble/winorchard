@@ -38,6 +38,7 @@ generates into `ui/bindings.ts` each time a development build starts.
 | `winget/installer_reason.rs` | Why an installer failed, in its own words, from Windows' event log.                                                                 |
 | `winget/parts.rs`            | Leaves out what only belongs to other apps, such as Store frameworks.                                                               |
 | `winget/cache.rs`            | Saved lists: the last updates (shown at once at startup) and every installed app (for Installed and Discover).                      |
+| `winget/last_check.rs`       | Whether the last check was minutes ago, so a window that opens again can skip it.                                                   |
 | `queue/mod.rs`               | Updates, installs and uninstalls, tools included, one at a time on its own thread; sends the queue to the window after each change. |
 | `queue/admin.rs`             | When the queue asks Windows for administrator rights.                                                                               |
 | `queue/order.rs`             | Runtimes and PowerShell go last, because their installers close other programs.                                                     |

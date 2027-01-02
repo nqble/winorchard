@@ -20,7 +20,7 @@ use tauri::{
 use tauri_specta::Event;
 
 use crate::queue::Queue;
-use crate::{app_info, debug};
+use crate::{app_info, debug, icons};
 
 /// Must match the window's label in `capabilities/default.json` (Tauri's default).
 const MAIN_WINDOW: &str = "main";
@@ -220,8 +220,12 @@ fn bring_to_front(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
-/// Decides what the Close button (or Alt+F4, or the taskbar) does.
+/// Decides what the Close button (or Alt+F4, or the taskbar) does, and tidies up after a window that is gone.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::Destroyed = event {
+        icons::free_memory();
+        return;
+    }
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };

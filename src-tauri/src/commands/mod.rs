@@ -16,6 +16,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .commands(tauri_specta::collect_commands![
             packages::list_updates,
             packages::cached_updates,
+            packages::checked_recently,
             packages::installed_apps,
             packages::search_packages,
             packages::package_details,
